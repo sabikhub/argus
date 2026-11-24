@@ -44,6 +44,7 @@ OBJECT_URLS = {
     "dashboard:video_media": ("get", video_url, 302),
     "dashboard:video_thumb": ("get", video_thumb_url, 302),
     "dashboard:employee_seek": ("get", employee_url("dashboard:employee_seek"), 302),
+    "dashboard:employee_keystrokes": ("get", employee_url("dashboard:employee_keystrokes"), 200),
 }
 # Pages listing many employees (each shows employee names).
 LIST_URLS = ["dashboard:overview", "dashboard:overview_partial", "dashboard:employees"]

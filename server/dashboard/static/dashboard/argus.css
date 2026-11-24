@@ -247,3 +247,23 @@ details > summary { padding: 0.625rem 0; font-weight: 600; cursor: pointer; }
 /* Plan 4b. Timeline: the activity bar is clickable (opens the recording at that moment). */
 .timeline-seek { cursor: pointer; }
 .timeline-seek .seg:hover { filter: brightness(1.15); }
+
+
+/* Plan 4b. Form controls used by the new pages (search boxes, numbers, text areas). 16px text, so iOS does not zoom. */
+input[type="search"], input[type="number"], textarea {
+  width: 100%; min-height: var(--tap); padding: 0 0.75rem; border: 1px solid var(--border); border-radius: var(--radius-sm);
+  background: var(--surface); color: var(--text); font: inherit;
+}
+textarea { min-height: 6rem; padding: 0.5rem 0.75rem; resize: vertical; }
+
+/* Plan 4b. Keystrokes: window groups with the typed text wrapped, never widening the page. */
+.filter-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
+.filter-bar input[type="search"] { flex: 1 1 12rem; min-width: 0; }
+.keys-head { display: grid; gap: 0.125rem; margin-bottom: 0.5rem; }
+.keys-head h2 { margin: 0; font-size: 1rem; }
+.keys-time { color: var(--muted); font-size: 0.8125rem; font-variant-numeric: tabular-nums; }
+.keys-title, .keys-url { margin: 0; overflow-wrap: anywhere; }
+.keys-url { font-size: 0.8125rem; }
+.keys-block { display: grid; gap: 0.25rem; padding: 0.5rem 0; border-top: 1px solid var(--border); }
+.keys-at { font-size: 0.75rem; font-variant-numeric: tabular-nums; }
+.keys-text { margin: 0; font: 0.9375rem/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }

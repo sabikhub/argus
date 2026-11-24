@@ -1,0 +1,32 @@
+{% extends "dashboard/employees/detail_base.html" %}
+{% load i18n %}
+{% block tab %}
+<form class="card section filter-bar" method="get" role="search">
+  <input type="hidden" name="date" value="{{ day|date:'Y-m-d' }}">
+  <label class="visually-hidden" for="keys-q">{% translate "Search typed text" %}</label>
+  <input type="search" id="keys-q" name="q" value="{{ q }}" maxlength="200" placeholder="{% translate 'Search typed text' %}" enterkeyhint="search">
+  <button class="btn" type="submit">{% translate "Search" %}</button>
+  {% if q %}<a class="btn" href="?date={{ day|date:'Y-m-d' }}">{% translate "Clear" %}</a>{% endif %}
+</form>
+{% if truncated %}
+<p class="notice">{% blocktranslate %}Showing the first {{ max_blocks }} blocks of this day.{% endblocktranslate %}</p>
+{% endif %}
+{% for group in groups %}
+<section class="card section keys-group">
+  <header class="keys-head">
+    <span class="keys-time">{{ group.start|time:"H:i" }}–{{ group.end|time:"H:i" }}</span>
+    <h2>{{ group.app|default:"—" }}</h2>
+    {% if group.title %}<p class="keys-title">{{ group.title }}</p>{% endif %}
+    {% if group.url %}<p class="keys-url muted">{{ group.url }}</p>{% endif %}
+  </header>
+  {% for block in group.blocks %}
+  <div class="keys-block">
+    <span class="keys-at muted">{{ block.start|time:"H:i:s" }}</span>
+    <pre class="keys-text">{{ block.text }}</pre>
+  </div>
+  {% endfor %}
+</section>
+{% empty %}
+<p class="empty">{% if q %}{% translate "No typed text matches." %}{% else %}{% translate "No keystrokes on this day." %}{% endif %}</p>
+{% endfor %}
+{% endblock %}
