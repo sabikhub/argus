@@ -29,3 +29,13 @@ def evaluate_recent():
 def send_alert_notifications(alert_id):
     """Placeholder until Task 7 adds email; kept so engine.create_alert can enqueue it."""
     return alert_id
+
+
+@shared_task(name="alerts.tasks.check_offline")
+def check_offline():
+    return engine.check_offline()
+
+
+@shared_task(name="alerts.tasks.check_unproductive")
+def check_unproductive():
+    return engine.check_unproductive()

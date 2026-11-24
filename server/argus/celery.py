@@ -17,4 +17,7 @@ app.conf.beat_schedule = {
     # 22:00 UTC, an hour after the purge, so the purge's own deletes are not raced
     "sweep-orphans": {"task": "ops.tasks.sweep_orphans", "schedule": crontab(hour=22, minute=0)},
     "sweep-missing-thumbs": {"task": "capture.tasks.sweep_missing_thumbs", "schedule": crontab(minute=35)},
+    "check-offline": {"task": "alerts.tasks.check_offline", "schedule": 120.0},
+    "check-unproductive": {"task": "alerts.tasks.check_unproductive", "schedule": 300.0},
+    "evaluate-recent": {"task": "alerts.tasks.evaluate_recent", "schedule": 600.0},
 }

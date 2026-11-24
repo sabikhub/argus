@@ -4,12 +4,17 @@ import logging
 import re
 from datetime import timedelta
 
+from zoneinfo import ZoneInfo
+
+from django.conf import settings
 from django.db import IntegrityError, transaction
 from django.utils import timezone
 
 from alerts.models import Alert, AlertRule
+from analytics.models import DailySummary
 from capture.queries import nearest_screenshot
-from monitoring.models import KeystrokeBlock, ScreenText, TamperEvent
+from devices.models import Device
+from monitoring.models import KeystrokeBlock, ScreenText, Session, TamperEvent
 
 log = logging.getLogger(__name__)
 
@@ -132,4 +137,74 @@ def evaluate_recent(now=None):
             received_at__gte=now - RECENT_LOOKBACK, received_at__lt=now - RECENT_GRACE
         ).select_related("session").order_by("pk")
         created += _evaluate_rows(kind, rows.iterator(chunk_size=500))
+    return created
+
+
+def check_offline(now=None):
+    """Mark quiet devices offline, then alert per active device_offline rule. Returns alerts created.
+
+    One alert per outage: the dedupe key holds the device's last_seen, which only changes when it reconnects.
+    """
+    now = now or timezone.now()
+    Device.objects.filter(
+        status=Device.Status.ONLINE, last_seen__lt=now - timedelta(seconds=settings.ARGUS_DEVICE_OFFLINE_SECONDS)
+    ).update(status=Device.Status.OFFLINE)
+
+    created = 0
+    lookback = now - timedelta(hours=settings.ARGUS_OFFLINE_LOOKBACK_HOURS)
+    for rule in AlertRule.objects.filter(type=AlertRule.Type.DEVICE_OFFLINE, active=True):
+        quiet = Device.objects.filter(
+            company_id=rule.company_id,
+            revoked=False,
+            last_seen__lt=now - timedelta(minutes=rule.params["minutes"]),
+            last_seen__gte=lookback,
+        )
+        for device in quiet:
+            latest = (
+                Session.objects.filter(device=device)
+                .select_related("windows_account")
+                .order_by("-started_at", "-pk")
+                .first()
+            )
+            in_use = latest is not None and latest.ended_at is None
+            if rule.params["only_open_session"] and not in_use:
+                continue  # normal shutdown or logoff: the agent closed the session
+            alert = create_alert(
+                rule,
+                f"device_offline:{rule.pk}:{device.pk}:{device.last_seen.isoformat()}",
+                occurred_at=device.last_seen,
+                employee_id=latest.windows_account.employee_id if in_use else None,
+                device_id=device.pk,
+                details={
+                    "hostname": device.hostname,
+                    "last_seen": device.last_seen.isoformat(),
+                    "user_logged_in": in_use,
+                },
+            )
+            created += alert is not None
+    return created
+
+
+def check_unproductive(now=None):
+    """Alert once per employee per company-local day when today's unproductive time passes the rule's limit."""
+    now = now or timezone.now()
+    created = 0
+    rules = AlertRule.objects.filter(type=AlertRule.Type.UNPRODUCTIVE_OVER, active=True).select_related("company")
+    for rule in rules:
+        today = now.astimezone(ZoneInfo(rule.company.timezone)).date()
+        limit_s = rule.params["minutes"] * 60
+        over = DailySummary.objects.filter(company_id=rule.company_id, date=today, unproductive_s__gt=limit_s)
+        for s in over:
+            alert = create_alert(
+                rule,
+                f"unproductive_over:{rule.pk}:{s.employee_id}:{today.isoformat()}",
+                occurred_at=now,
+                employee_id=s.employee_id,
+                details={
+                    "date": today.isoformat(),
+                    "unproductive_minutes": s.unproductive_s // 60,
+                    "limit_minutes": rule.params["minutes"],
+                },
+            )
+            created += alert is not None
     return created

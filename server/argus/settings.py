@@ -125,3 +125,8 @@ ARGUS_STORAGE_CAPACITY_BYTES = int(os.environ.get("ARGUS_STORAGE_CAPACITY_BYTES"
 ARGUS_STORAGE_ALERT_RATIO = 0.85
 
 DEFAULT_FROM_EMAIL = os.environ.get("DEFAULT_FROM_EMAIL", "argus@nexityservices.com")
+
+# A device that has made no authenticated request for this long is shown offline.
+ARGUS_DEVICE_OFFLINE_SECONDS = 300
+# Offline alerts only for devices seen within this window, so long-retired PCs do not alert.
+ARGUS_OFFLINE_LOOKBACK_HOURS = 24
