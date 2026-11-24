@@ -58,3 +58,23 @@ class SignedAgentClient:
 @pytest.fixture
 def agent(device):
     return SignedAgentClient(device)
+
+
+import uuid as _uuid
+
+
+@pytest.fixture
+def s3(settings):
+    """A fresh, empty bucket per test, deleted afterwards."""
+    from capture import storage
+
+    settings.ARGUS_S3 = {**settings.ARGUS_S3, "bucket": f"argus-test-{_uuid.uuid4().hex[:12]}"}
+    storage.ensure_bucket()
+    yield storage
+    client = storage.internal_client()
+    bucket = storage.bucket_name()
+    for page in client.get_paginator("list_objects_v2").paginate(Bucket=bucket):
+        keys = [o["Key"] for o in page.get("Contents", [])]
+        if keys:
+            storage.delete_keys(keys)
+    client.delete_bucket(Bucket=bucket)
