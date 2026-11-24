@@ -18,3 +18,87 @@ class Employee(TenantModel):
 
     def __str__(self):
         return self.name
+
+
+class WindowsAccount(TenantModel):
+    EMPLOYEE_PATH = "employee"
+
+    sid = models.CharField(max_length=184)
+    username = models.CharField(max_length=256)
+    domain = models.CharField(max_length=256, blank=True)
+    employee = models.ForeignKey(
+        Employee, null=True, blank=True, on_delete=models.SET_NULL, related_name="windows_accounts"
+    )
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["company", "sid"], name="uniq_windows_sid_per_company")]
+
+    def __str__(self):
+        return f"{self.domain}\\{self.username}" if self.domain else self.username
+
+
+class Session(TenantModel):
+    EMPLOYEE_PATH = "windows_account__employee"
+
+    device = models.ForeignKey("devices.Device", on_delete=models.CASCADE, related_name="sessions")
+    windows_account = models.ForeignKey(WindowsAccount, on_delete=models.CASCADE, related_name="sessions")
+    client_session_id = models.UUIDField()
+    started_at = models.DateTimeField()
+    ended_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["device", "client_session_id"], name="uniq_client_session_per_device")
+        ]
+
+
+class CapturedRow(TenantModel):
+    """Common fields for every row uploaded by the agent. event_id makes ingest idempotent."""
+
+    EMPLOYEE_PATH = "employee"
+
+    event_id = models.UUIDField(unique=True)
+    session = models.ForeignKey(Session, on_delete=models.CASCADE, related_name="+")
+    employee = models.ForeignKey(Employee, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+
+    class Meta:
+        abstract = True
+
+
+class ActivityEvent(CapturedRow):
+    start = models.DateTimeField()
+    end = models.DateTimeField()
+    app = models.CharField(max_length=256)
+    title = models.CharField(max_length=1024, blank=True)
+    url = models.CharField(max_length=2048, blank=True)
+    domain = models.CharField(max_length=255, blank=True)
+    idle = models.BooleanField(default=False)
+
+    class Meta:
+        indexes = [models.Index(fields=["employee", "start"], name="activity_employee_start")]
+
+
+class KeystrokeBlock(CapturedRow):
+    start = models.DateTimeField()
+    end = models.DateTimeField()
+    app = models.CharField(max_length=256)
+    title = models.CharField(max_length=1024, blank=True)
+    url = models.CharField(max_length=2048, blank=True)
+    text = models.TextField()
+
+    class Meta:
+        indexes = [models.Index(fields=["employee", "start"], name="keys_employee_start")]
+
+
+class ScreenText(CapturedRow):
+    class Source(models.TextChoices):
+        SCREENSHOT = "screenshot", "Screenshot"
+        VIDEO_FRAME = "video_frame", "Video frame"
+
+    captured_at = models.DateTimeField()
+    source = models.CharField(max_length=16, choices=Source.choices)
+    ref_id = models.CharField(max_length=128, blank=True)
+    text = models.TextField()
+
+    class Meta:
+        indexes = [models.Index(fields=["employee", "captured_at"], name="screentext_employee_time")]
