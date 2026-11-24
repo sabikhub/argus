@@ -1,7 +1,10 @@
+from types import SimpleNamespace
+
 import pytest
 
 from accounts.models import Role, User
-from dashboard.tests.helpers import PASSWORD, login_as
+from companies.models import Department
+from dashboard.tests.helpers import PASSWORD, login_as, make_employee
 
 
 @pytest.fixture
@@ -27,10 +30,25 @@ def super_admin(make_user):
 
 @pytest.fixture
 def admin_client(client, company_admin):
-    """A company admin who has fully signed in (password and, from Task 5, second factor)."""
+    """A company admin who has fully signed in: password plus a verified second factor."""
     return login_as(client, company_admin)
 
 
 @pytest.fixture
 def super_client(client, super_admin):
     return login_as(client, super_admin)
+
+
+@pytest.fixture
+def world(company, other_company):
+    """Este Medical with two departments and an employee in each, plus one employee in another company."""
+    pharmacy = Department.objects.create(company=company, name="Pharmacy")
+    sales = Department.objects.create(company=company, name="Sales")
+    return SimpleNamespace(
+        company=company,
+        pharmacy=pharmacy,
+        sales=sales,
+        rahim=make_employee(company, "Rahim", pharmacy),
+        karim=make_employee(company, "Karim", sales),
+        outsider=make_employee(other_company, "Outsider"),
+    )
