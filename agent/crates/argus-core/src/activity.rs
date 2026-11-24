@@ -96,14 +96,23 @@ impl ActivityTracker {
             }
             Some(mut span) if Self::key_differs(&span, &obs) => {
                 // Window changed: close the old span at the moment of change.
-                span.end = obs.at;
+                // A non-monotonic clock can report an `at` before the span start;
+                // clamp so we never emit a span with end < start.
+                span.end = obs.at.max(span.start);
+                let end = span.end;
                 let out = Self::split(span, self.max_span);
-                self.current = Some(Self::start_span(&obs));
+                // Don't let a backward clock push the next span before the one
+                // we just closed: clamp the new span's start to that end.
+                let mut next = Self::start_span(&obs);
+                next.start = next.start.max(end);
+                next.end = next.start;
+                self.current = Some(next);
                 out
             }
             Some(mut span) => {
                 // Same window: extend, emitting full 900 s chunks, keeping the tail open.
-                span.end = obs.at;
+                // Clamp a backward `at` to the span start (no negative-length span).
+                span.end = obs.at.max(span.start);
                 let mut completed = Vec::new();
                 while span.end - span.start > self.max_span {
                     let cut = span.start + self.max_span;
@@ -255,6 +264,27 @@ mod tests {
         assert!(all.iter().all(|s| (s.end - s.start).num_seconds() <= 900));
         // 2500 = 900 + 900 + 700.
         assert_eq!(all.len(), 3);
+    }
+
+    #[test]
+    fn backward_clock_never_emits_end_before_start() {
+        // A non-monotonic (backward-stepping) clock must never produce a span
+        // with end < start: the server rejects end < start and 400s the whole batch.
+        let mut t = ActivityTracker::new(900);
+        let mut all = Vec::new();
+        all.extend(t.observe(obs(100, "a.exe", false)));
+        all.extend(t.observe(obs(50, "b.exe", false))); // window change, time went back
+        all.extend(t.observe(obs(10, "b.exe", false))); // same window, further back
+        all.extend(t.observe(obs(5, "c.exe", false))); // another change, still back
+        all.extend(t.flush());
+        assert!(!all.is_empty(), "spans should have been emitted");
+        for s in &all {
+            assert!(s.end >= s.start, "emitted span has end < start: {s:?}");
+            assert!(
+                (s.end - s.start).num_seconds() >= 0,
+                "negative-length span: {s:?}"
+            );
+        }
     }
 
     #[test]
