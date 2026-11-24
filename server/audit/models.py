@@ -17,6 +17,7 @@ class AuditLog(models.Model):
         OTP_SETUP = "otp_setup", _("Set up two-factor authentication")
         OTP_VERIFY_FAILED = "otp_verify_failed", _("Two-factor code rejected")
         SCREENSHOT_VIEW = "screenshot_view", _("Viewed a screenshot")
+        SCREENSHOTS_VIEW_DAY = "screenshots_view_day", _("Viewed a day of screenshots")
         COMPANY_SWITCH = "company_switch", _("Switched company")
 
     company = models.ForeignKey(

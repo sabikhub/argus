@@ -4,6 +4,9 @@ from django.shortcuts import render
 from django.utils import timezone
 
 from analytics.rollup import day_bounds
+from audit.log import audit
+from audit.models import AuditLog
+from capture.models import Screenshot
 from dashboard.scoping import get_scoped_or_404, scoped
 from dashboard.services.days import local_today, parse_day
 from dashboard.services.durations import durations_by
@@ -44,3 +47,18 @@ def employee_activity(request, pk):
     context["apps"] = durations_by("app", events, start, end)
     context["domains"] = durations_by("domain", events, start, end)
     return render(request, "dashboard/employees/activity.html", context)
+
+
+def employee_screenshots(request, pk):
+    employee, day, context = _detail(request, pk, "screenshots")
+    start, end = day_bounds(day, request.company.timezone)
+    shots = scoped(Screenshot.objects.filter(employee=employee, taken_at__gte=start, taken_at__lt=end), request)
+    context["shots"] = list(shots.order_by("taken_at", "monitor"))
+    audit(
+        request,
+        AuditLog.Action.SCREENSHOTS_VIEW_DAY,
+        target=f"employee:{employee.pk}",
+        date=day.isoformat(),
+        count=len(context["shots"]),
+    )
+    return render(request, "dashboard/employees/screenshots.html", context)
