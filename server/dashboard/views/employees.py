@@ -18,12 +18,17 @@ from dashboard.services.timeline import day_timeline
 from monitoring.models import ActivityEvent, Employee
 
 
-def _detail(request, pk, tab):
-    """The employee (404 outside the viewer's scope), the chosen local day, and the shared tab context."""
-    employee = get_scoped_or_404(Employee.objects.select_related("department", "company"), request, pk=pk)
+def employee_or_404(request, pk):
+    """The employee, or a 404 when they are outside the viewer's scope."""
+    return get_scoped_or_404(Employee.objects.select_related("department", "company"), request, pk=pk)
+
+
+def tab_context(request, employee, tab, day=None):
+    """(day, context) shared by every employee tab. `day` defaults to `?date` (see parse_day)."""
     now = timezone.now()
     today = local_today(request.company, now)
-    day = parse_day(request.GET.get("date"), request.company, now)
+    if day is None:
+        day = parse_day(request.GET.get("date"), request.company, now)
     context = {
         "nav": "employees",
         "tab": tab,
@@ -34,6 +39,13 @@ def _detail(request, pk, tab):
         "prev_day": day - timedelta(days=1),
         "next_day": day + timedelta(days=1) if day < today else None,
     }
+    return day, context
+
+
+def _detail(request, pk, tab):
+    """The employee (404 outside the viewer's scope), the chosen local day, and the shared tab context."""
+    employee = employee_or_404(request, pk)
+    day, context = tab_context(request, employee, tab)
     return employee, day, context
 
 

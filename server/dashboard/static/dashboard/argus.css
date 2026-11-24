@@ -220,3 +220,26 @@ details > summary { padding: 0.625rem 0; font-weight: 600; cursor: pointer; }
   .stats { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .grid-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+/* Plan 4b. Recordings: a full-width player, speed and monitor buttons, and an event strip that scrolls
+   sideways inside its own box (never the page). */
+.notice { margin: 0 0 1rem; padding: 0.625rem 0.875rem; border-radius: var(--radius-sm); background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.player { display: grid; gap: 0.75rem; }
+.player .page-head { margin-bottom: 0; }
+.video { display: block; width: 100%; height: auto; max-height: 70vh; aspect-ratio: 16 / 9; border-radius: var(--radius-sm); background: #000; object-fit: contain; }
+.player-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem; }
+.step, .speed, .monitor-switch { display: flex; flex-wrap: wrap; gap: 0.375rem; }
+.speed .btn { padding: 0 0.625rem; font-variant-numeric: tabular-nums; }
+.speed .btn[aria-pressed="true"], .monitor-switch .btn[aria-current="true"] { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent); }
+.event-strip { position: relative; max-width: 100%; overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; border-radius: var(--radius-sm); background: var(--surface-2); -webkit-overflow-scrolling: touch; }
+.event-strip[hidden] { display: none; }
+.event-track { position: relative; min-width: 100%; height: var(--tap); }
+.ev { position: absolute; top: 6px; bottom: 6px; min-width: 6px; padding: 0; border: 0; border-radius: 3px; background: var(--c, var(--neutral)); opacity: 0.8; cursor: pointer; }
+.ev.cat-idle { background: repeating-linear-gradient(135deg, var(--idle) 0 3px, color-mix(in srgb, var(--idle) 35%, transparent) 3px 6px); }
+.ev:hover, .ev.is-current { top: 0; bottom: 0; opacity: 1; }
+.ev.is-current { outline: 2px solid var(--text); outline-offset: -2px; }
+.playhead { position: absolute; top: 0; bottom: 0; left: 0; z-index: 1; border-left: 2px solid var(--danger); pointer-events: none; }
+.now-event { min-height: 1.5em; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.monitor-head { margin: 1rem 0 0.5rem; font-size: 0.9375rem; }
+.segments a[aria-current="true"] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.thumb-placeholder { display: block; aspect-ratio: 16 / 10; background: repeating-linear-gradient(135deg, var(--surface-2) 0 8px, var(--border) 8px 16px); }
