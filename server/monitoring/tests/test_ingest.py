@@ -176,7 +176,10 @@ from monitoring.models import TamperEvent
 
 
 def tamper_event(kind="helper_killed", **extra):
-    return {"type": "tamper", "event_id": str(uuid.uuid4()), "at": "2026-11-24T03:01:00Z", "kind": kind, **extra}
+    from django.utils import timezone
+
+    at = timezone.now().isoformat()  # must stay inside the backlog window
+    return {"type": "tamper", "event_id": str(uuid.uuid4()), "at": at, "kind": kind, **extra}
 
 
 def test_tamper_event_stored(agent):
@@ -244,3 +247,24 @@ def test_mapping_reattributes_tamper_events(agent_session, company):
     map_windows_account(agent_session.windows_account, rahim)
     ev.refresh_from_db()
     assert ev.employee == rahim
+
+
+def test_tamper_at_too_far_in_future_rejected(agent, settings):
+    from datetime import timedelta
+
+    from django.utils import timezone
+
+    at = timezone.now() + timedelta(seconds=settings.ARGUS_AGENT_CLOCK_SKEW_SECONDS + 60)
+    r = agent.post(URL, make_batch(events=[tamper_event(at=at.isoformat())]))
+    assert r.status_code == 400 and "at" in str(r.data)
+
+
+def test_tamper_at_older_than_backlog_rejected(agent, settings):
+    from datetime import timedelta
+
+    from django.utils import timezone
+
+    at = timezone.now() - timedelta(days=settings.ARGUS_MAX_BACKLOG_DAYS, hours=1)
+    assert agent.post(URL, make_batch(events=[tamper_event(at=at.isoformat())])).status_code == 400
+    ok = timezone.now() - timedelta(days=settings.ARGUS_MAX_BACKLOG_DAYS - 1)
+    assert agent.post(URL, make_batch(events=[tamper_event(at=ok.isoformat())])).status_code == 200

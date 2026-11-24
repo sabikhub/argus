@@ -3,6 +3,7 @@ import json
 from django.conf import settings
 from rest_framework import serializers
 
+from capture.serializers import check_agent_time
 from monitoring.models import TamperEvent
 
 
@@ -73,6 +74,12 @@ class TamperInSerializer(serializers.Serializer):
         if _json_size(value) > MAX_TAMPER_DETAILS_BYTES:
             raise serializers.ValidationError("details too large.")
         return value
+
+    def validate(self, attrs):
+        # Tamper rows are purged by received_at, but a wild `at` would still skew the alert's occurred_at,
+        # its dedupe bucket and the timeline, so hold it to the same window as media uploads.
+        check_agent_time(attrs["at"], "at")
+        return attrs
 
 
 EVENT_SERIALIZERS = {

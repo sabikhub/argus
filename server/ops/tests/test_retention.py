@@ -175,8 +175,28 @@ def test_purges_old_alerts_and_tamper_events(agent_session, company):
     Alert.objects.create(company=company, type="tamper", severity="high", dedupe_key="old", created_at=old)
     Alert.objects.create(company=company, type="tamper", severity="high", dedupe_key="new", created_at=new)
     for at in (old, new):
-        TamperEvent.objects.create(company=company, session=agent_session, event_id=uuid.uuid4(), at=at, kind="other")
+        TamperEvent.objects.create(
+            company=company, session=agent_session, event_id=uuid.uuid4(), at=at, kind="other", received_at=at
+        )
     result = purge_company(company, now=now)
     assert result["alerts"] == 1 and result["tamper"] == 1
     assert list(Alert.objects.values_list("dedupe_key", flat=True)) == ["new"]
     assert TamperEvent.objects.count() == 1
+
+
+def test_tamper_events_purged_by_receive_time_not_agent_time(agent_session, company):
+    from monitoring.models import TamperEvent
+
+    now = timezone.now()
+    old = now - timedelta(days=400)
+    # The agent's clock claims long ago, but the server received it yesterday: keep it.
+    kept = TamperEvent.objects.create(
+        company=company, session=agent_session, event_id=uuid.uuid4(), at=old, kind="clock_changed",
+        received_at=now - timedelta(days=1),
+    )
+    # The agent's clock claims now, but the server received it long ago: purge it.
+    TamperEvent.objects.create(
+        company=company, session=agent_session, event_id=uuid.uuid4(), at=now, kind="other", received_at=old
+    )
+    assert purge_company(company, now=now)["tamper"] == 1
+    assert list(TamperEvent.objects.values_list("pk", flat=True)) == [kept.pk]

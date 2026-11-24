@@ -5,6 +5,24 @@ from django.utils import timezone
 from rest_framework import serializers
 
 
+def agent_time_window(now=None):
+    """(earliest, latest) acceptable agent-reported time: the offline backlog limit back, clock skew ahead."""
+    now = now or timezone.now()
+    return (
+        now - timedelta(days=settings.ARGUS_MAX_BACKLOG_DAYS),
+        now + timedelta(seconds=settings.ARGUS_AGENT_CLOCK_SKEW_SECONDS),
+    )
+
+
+def check_agent_time(value, field, window=None):
+    """Raise ValidationError({field: ...}) unless `value` lies within agent_time_window()."""
+    earliest, latest = window or agent_time_window()
+    if value > latest:
+        raise serializers.ValidationError({field: f"{field} is in the future."})
+    if value < earliest:
+        raise serializers.ValidationError({field: f"{field} is older than {settings.ARGUS_MAX_BACKLOG_DAYS} days."})
+
+
 class UploadUrlSerializer(serializers.Serializer):
     kind = serializers.ChoiceField(choices=["screenshot", "video"])
     client_session_id = serializers.UUIDField()
@@ -16,15 +34,9 @@ class UploadUrlSerializer(serializers.Serializer):
     trigger = serializers.ChoiceField(choices=["interval", "alert", "manual"], default="interval")
 
     def validate(self, attrs):
-        now = timezone.now()
-        latest = now + timedelta(seconds=settings.ARGUS_AGENT_CLOCK_SKEW_SECONDS)
-        earliest = now - timedelta(days=settings.ARGUS_MAX_BACKLOG_DAYS)
-        if attrs["start"] > latest:
-            raise serializers.ValidationError({"start": "start is in the future."})
-        if attrs["start"] < earliest:
-            raise serializers.ValidationError(
-                {"start": f"start is older than {settings.ARGUS_MAX_BACKLOG_DAYS} days."}
-            )
+        window = agent_time_window()
+        _, latest = window
+        check_agent_time(attrs["start"], "start", window)
         if attrs["kind"] == "video":
             if "end" not in attrs:
                 raise serializers.ValidationError({"end": "Required for video."})
