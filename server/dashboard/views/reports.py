@@ -1,6 +1,9 @@
 from urllib.parse import urlencode
 
+from django.http import HttpResponse
 from django.shortcuts import render
+from django.template.loader import render_to_string
+from django.utils import timezone
 from django.utils.translation import gettext as _
 from django.views.decorators.http import require_GET
 
@@ -10,14 +13,18 @@ from audit.models import AuditLog
 from dashboard.scoping import scoped
 from dashboard.services.csv_export import csv_response
 from dashboard.services.days import local_today
+from dashboard.services.pdf import html_to_pdf
 from dashboard.services.reports import (
     GROUPS,
     KINDS,
     MAX_DAYS,
+    MAX_PDF_ROWS,
     TOP_PER_GROUP,
     csv_table,
+    cut_for_pdf,
     parse_report,
     report_data,
+    row_count,
 )
 from monitoring.models import ActivityEvent, Employee
 
@@ -70,3 +77,15 @@ def report_csv(request):
     header, rows = csv_table(query, context, request.company.timezone)
     _audit_export(request, query, "csv", len(rows))
     return csv_response(query.filename("csv"), header, rows)
+
+
+@require_GET
+def report_pdf(request):
+    query = parse_report(request.GET, request.company)
+    context, cut = cut_for_pdf(query, _context(request, query, TOP_PER_GROUP))
+    context.update({"cut": cut, "max_pdf_rows": MAX_PDF_ROWS, "generated": timezone.now()})
+    pdf = html_to_pdf(render_to_string("dashboard/reports/print.html", context, request=request))
+    _audit_export(request, query, "pdf", row_count(query, context))
+    response = HttpResponse(pdf, content_type="application/pdf")
+    response["Content-Disposition"] = f'attachment; filename="{query.filename("pdf")}"'
+    return response

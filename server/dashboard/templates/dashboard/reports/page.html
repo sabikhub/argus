@@ -6,6 +6,7 @@
   <h1>{% translate "Reports" %}</h1>
   <div class="row-actions">
     <a class="btn" href="{% url 'dashboard:report_csv' %}?{{ export_query }}">{% translate "Download CSV" %}</a>
+    <a class="btn" href="{% url 'dashboard:report_pdf' %}?{{ export_query }}">{% translate "Download PDF" %}</a>
   </div>
 </div>
 <nav class="tabs" aria-label="{% translate 'Report' %}">

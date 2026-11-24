@@ -37,6 +37,7 @@ urlpatterns = [
     path("alerts/<int:pk>/ack", alerts.alert_ack, name="alert_ack"),
     path("reports", reports.reports_page, name="reports"),
     path("reports/export.csv", reports.report_csv, name="report_csv"),
+    path("reports/export.pdf", reports.report_pdf, name="report_pdf"),
     path("employees/<int:pk>/", employees.employee_timeline, name="employee_timeline"),
     path("employees/<int:pk>/activity", employees.employee_activity, name="employee_activity"),
     path("employees/<int:pk>/screenshots", employees.employee_screenshots, name="employee_screenshots"),

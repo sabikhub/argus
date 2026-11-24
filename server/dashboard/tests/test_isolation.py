@@ -127,6 +127,7 @@ def csv_body(response):
 # Report exports: name -> body(response) as text. Covered by the scoped and anonymous tests at the end.
 REPORT_EXPORTS = {
     "dashboard:report_csv": csv_body,
+    "dashboard:report_pdf": lambda response: response.content.decode(),
 }  # end REPORT_EXPORTS
 
 
@@ -137,6 +138,12 @@ def all_suite_urls():
 @pytest.fixture(autouse=True)
 def fake_presign(monkeypatch):
     monkeypatch.setattr("capture.storage.presign_get", lambda key, ttl=300: "https://s3.test/signed")
+
+
+@pytest.fixture(autouse=True)
+def fake_pdf(monkeypatch):
+    """The PDF export's bytes are its HTML here, so the scoped-names test can read them."""
+    monkeypatch.setattr("dashboard.views.reports.html_to_pdf", lambda html: b"%PDF-" + html.encode())
 
 
 def hit(client, name, employee):
