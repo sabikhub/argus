@@ -172,3 +172,35 @@ def test_backup_code_session_may_then_enrol(client, company_admin):
     password_login(client, company_admin.email)
     assert client.post(VERIFY, {"token": codes[0]}).status_code == 302
     assert client.get(SETUP).status_code == 200
+
+
+def test_pending_secret_is_bound_to_the_session(company_admin):
+    from django.test import Client
+
+    a, b = Client(), Client()
+    password_login(a, company_admin.email)
+    password_login(b, company_admin.email)
+    key_a = a.get(SETUP).context["manual_key"]
+    device_a = TOTPDevice.objects.get(user=company_admin, confirmed=False)
+    key_b = b.get(SETUP).context["manual_key"]
+    assert key_a != key_b
+    # Session A's code is no good in session B.
+    r = b.post(SETUP, {"token": code(device_a)})
+    assert "codes" not in (r.context or {})
+    assert not TOTPDevice.objects.filter(user=company_admin, confirmed=True).exists()
+    # B's own secret stays stable across reloads.
+    assert b.get(SETUP).context["manual_key"] == key_b
+
+
+def test_setup_confirms_only_the_sessions_device(client, company_admin):
+    password_login(client, company_admin.email)
+    client.get(SETUP)
+    mine = TOTPDevice.objects.get(user=company_admin, confirmed=False)
+    stray = TOTPDevice.objects.create(user=company_admin, name="Stray", confirmed=False)
+    assert client.post(SETUP, {"token": code(stray)}).status_code == 200
+    assert not TOTPDevice.objects.filter(user=company_admin, confirmed=True).exists()
+    TOTPDevice.objects.filter(pk=mine.pk).update(throttling_failure_count=0)  # skip the 1 s throttle delay
+    r = client.post(SETUP, {"token": code(mine)})
+    assert len(r.context["codes"]) == 10
+    mine.refresh_from_db()
+    assert mine.confirmed

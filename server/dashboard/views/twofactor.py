@@ -17,6 +17,7 @@ from dashboard.access import otp_step
 from dashboard.forms import TokenForm
 from dashboard.services.twofactor import (
     confirm_totp,
+    forget_pending_totp,
     manual_key,
     otp_required,
     pending_totp_device,
@@ -43,11 +44,12 @@ def otp_setup(request):
         return redirect(f"{reverse('dashboard:otp_verify')}?{urlencode({'next': reverse('dashboard:otp_setup')})}")
     if TOTPDevice.objects.filter(user=user, confirmed=True).exists():
         return redirect("dashboard:overview")
-    device = pending_totp_device(user)
+    device = pending_totp_device(request)
     form = TokenForm(request.POST or None)
     if request.method == "POST" and form.is_valid():
         codes = confirm_totp(device, form.cleaned_data["token"])
         if codes is not None:
+            forget_pending_totp(request)
             request.session.cycle_key()
             django_otp.login(request, device)
             audit(request, AuditLog.Action.OTP_SETUP, target=f"user:{user.pk}")

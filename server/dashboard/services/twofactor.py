@@ -16,10 +16,28 @@ def otp_required(user):
     return user.role in OTP_REQUIRED_ROLES
 
 
-def pending_totp_device(user):
-    """The user's unconfirmed TOTP device, created on first use so the QR code stays stable across reloads."""
-    device = TOTPDevice.objects.filter(user=user, confirmed=False).order_by("pk").first()
-    return device or TOTPDevice.objects.create(user=user, name="Authenticator", confirmed=False)
+PENDING_TOTP_SESSION_KEY = "argus_pending_totp"
+
+
+def pending_totp_device(request):
+    """The unconfirmed TOTP device bound to this session, so the QR code stays stable across reloads.
+
+    Its pk lives in the session: another session (or anyone else holding the password) never sees the
+    same secret. With no device in the session, or one that has gone, the user's other unconfirmed
+    devices are deleted and a fresh one is created.
+    """
+    user = request.user
+    pk = request.session.get(PENDING_TOTP_SESSION_KEY)
+    device = TOTPDevice.objects.filter(pk=pk, user=user, confirmed=False).first() if pk else None
+    if device is None:
+        TOTPDevice.objects.filter(user=user, confirmed=False).delete()
+        device = TOTPDevice.objects.create(user=user, name="Authenticator", confirmed=False)
+        request.session[PENDING_TOTP_SESSION_KEY] = device.pk
+    return device
+
+
+def forget_pending_totp(request):
+    request.session.pop(PENDING_TOTP_SESSION_KEY, None)
 
 
 def manual_key(device):
