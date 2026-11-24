@@ -20,6 +20,11 @@ class AuditLog(models.Model):
         SCREENSHOT_VIEW = "screenshot_view", _("Viewed a screenshot")
         SCREENSHOTS_VIEW_DAY = "screenshots_view_day", _("Viewed a day of screenshots")
         COMPANY_SWITCH = "company_switch", _("Switched company")
+        VIDEO_VIEW = "video_view", _("Viewed a recording")
+        KEYSTROKES_VIEW = "keystrokes_view", _("Viewed keystrokes")
+        SEARCH = "search", _("Searched captured text")
+        ALERT_ACK = "alert_ack", _("Acknowledged an alert")
+        ALERT_RULE_CHANGE = "alert_rule_change", _("Changed an alert rule")
 
     company = models.ForeignKey(
         "companies.Company", null=True, blank=True, on_delete=models.SET_NULL, related_name="+"

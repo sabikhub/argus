@@ -1365,7 +1365,7 @@ and add after the `employee_screenshots` line:
     </nav>
     {% endif %}
   </div>
-  <video class="video" controls muted playsinline preload="metadata" src="{% url 'dashboard:video_media' player.current.pk %}"{% if player.current.thumb_key %} poster="{% url 'dashboard:video_thumb' player.current.pk %}"{% endif %}>
+  <video class="video" controls muted playsinline preload="none" src="{% url 'dashboard:video_media' player.current.pk %}"{% if player.current.thumb_key %} poster="{% url 'dashboard:video_thumb' player.current.pk %}"{% endif %}>
     {% translate "Your browser cannot play this recording." %}
   </video>
   <div class="player-bar">
@@ -4627,8 +4627,8 @@ Files that change on the server in this plan:
 - **Test counts:** 491 → 493 (T1) → 495 (T2) → 513 (T3) → 530 (T4) → 555 (T5) → 558 (T6) → 571 (T7) → 583 (T8) → 595 (T9) → 630 (T10) → 679 (T11) → 689 (T12). If a count is off by a few because the baseline moved, what matters is no `F` or `E` and that each task's new tests are among the dots.
 - **Decisions not dictated by the brief:**
   - `monitoring.search.search()` gains `company_id`. `scope_for_user()` gives a super admin every company, so without it a super admin's search would cross tenants.
-  - The video redirect writes at most one `video_view` row per viewer and segment per 60 s. Browsers (Safari's range probe, metadata then data) can request one video URL more than once per playback.
-  - `preload="metadata"` means opening the Recordings tab requests the first segment, so it writes one `video_view` row even if Play is never pressed. Opening the tab is treated as viewing that segment.
+  - The video redirect writes at most one `video_view` row per viewer and segment per 60 s. Browsers (Safari's range probe, then the data) can request one video URL more than once per playback.
+  - The player uses `preload="none"` with a `poster` thumbnail, so the audited video URL is requested only when the user presses Play. Opening the Recordings tab writes no `video_view` row; only playback counts as a view.
   - A day's segments are those that start in it; prev/next and auto-advance stay within the day's list on the same monitor.
   - The player keeps the chosen speed in `sessionStorage` (wrapped in `try`/`catch`); the strip is 4 px per second; on a media error (expired presigned URL) it reloads the same audited `src` up to twice and resumes.
   - Timeline seek is its own URL (`employees/<id>/seek?at=<unix s>`), so it works without JS and is covered by the isolation suite. With no activity event at the moment it falls back to the employee's segment covering it. Segment links are `tabindex="-1"`; the events table has a "Watch" link per row for keyboard users.

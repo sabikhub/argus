@@ -9,19 +9,36 @@ from dashboard.tests.helpers import add_shot, login_as
 
 pytestmark = pytest.mark.django_db
 
-# URLs about one object (an employee, or a screenshot of that employee).
-OBJECT_URLS = [
-    "dashboard:employee_timeline",
-    "dashboard:employee_activity",
-    "dashboard:employee_screenshots",
-    "dashboard:screenshot_media",
-]
-# Pages listing many employees.
+
+def employee_url(name):
+    """build(employee) for a URL whose only argument is the employee's pk."""
+    return lambda employee: reverse(name, args=[employee.pk])
+
+
+def screenshot_url(employee):
+    return reverse("dashboard:screenshot_media", args=[add_shot(employee, timezone.now()).pk])
+
+
+# URLs about one employee's data: name -> (HTTP method, build(employee) -> URL, status for a viewer in scope).
+# build() creates fresh rows on every call, so a test may call it more than once.
+OBJECT_URLS = {
+    "dashboard:employee_timeline": ("get", employee_url("dashboard:employee_timeline"), 200),
+    "dashboard:employee_activity": ("get", employee_url("dashboard:employee_activity"), 200),
+    "dashboard:employee_screenshots": ("get", employee_url("dashboard:employee_screenshots"), 200),
+    "dashboard:screenshot_media": ("get", screenshot_url, 302),
+}
+# Pages listing many employees (each shows employee names).
 LIST_URLS = ["dashboard:overview", "dashboard:overview_partial", "dashboard:employees"]
 # Sign-in, 2FA and company switching are covered by test_auth, test_twofactor and test_tenant.
 ACCOUNT_URLS = {
     "dashboard:login", "dashboard:logout", "dashboard:otp_setup", "dashboard:otp_verify", "dashboard:switch_company",
 }
+# URLs with their own scoping tests at the end of this file.
+SPECIAL_URLS = set()
+
+
+def all_suite_urls():
+    return set(OBJECT_URLS) | set(LIST_URLS) | ACCOUNT_URLS | SPECIAL_URLS
 
 
 @pytest.fixture(autouse=True)
@@ -29,61 +46,61 @@ def fake_presign(monkeypatch):
     monkeypatch.setattr("capture.storage.presign_get", lambda key, ttl=300: "https://s3.test/signed")
 
 
-def url_for(name, employee):
-    if name == "dashboard:screenshot_media":
-        return reverse(name, args=[add_shot(employee, timezone.now()).pk])
-    return reverse(name, args=[employee.pk])
+def hit(client, name, employee):
+    method, build, _ = OBJECT_URLS[name]
+    return getattr(client, method)(build(employee))
 
 
 def ok_status(name):
-    return 302 if name == "dashboard:screenshot_media" else 200
+    return OBJECT_URLS[name][2]
+
+
+def manager_client(make_user, world, company):
+    client = Client()
+    return login_as(client, make_user(Role.MANAGER, company, email="m@este.test", departments=[world.pharmacy]))
 
 
 def test_every_dashboard_url_is_in_this_suite():
     from dashboard.urls import urlpatterns
 
-    assert {f"dashboard:{p.name}" for p in urlpatterns} == set(OBJECT_URLS) | set(LIST_URLS) | ACCOUNT_URLS
+    assert {f"dashboard:{p.name}" for p in urlpatterns} == all_suite_urls()
 
 
-@pytest.mark.parametrize("name", OBJECT_URLS)
+@pytest.mark.parametrize("name", list(OBJECT_URLS))
 def test_other_company_object_is_404(admin_client, world, name):
-    assert admin_client.get(url_for(name, world.rahim)).status_code == ok_status(name)
-    assert admin_client.get(url_for(name, world.outsider)).status_code == 404
+    assert hit(admin_client, name, world.rahim).status_code == ok_status(name)
+    assert hit(admin_client, name, world.outsider).status_code == 404
 
 
-@pytest.mark.parametrize("name", OBJECT_URLS)
-def test_manager_outside_their_departments_gets_404(client, make_user, world, company, name):
-    manager = make_user(Role.MANAGER, company, email="m@este.test", departments=[world.pharmacy])
-    login_as(client, manager)
-    assert client.get(url_for(name, world.rahim)).status_code == ok_status(name)
-    assert client.get(url_for(name, world.karim)).status_code == 404
+@pytest.mark.parametrize("name", list(OBJECT_URLS))
+def test_manager_outside_their_departments_gets_404(make_user, world, company, name):
+    client = manager_client(make_user, world, company)
+    assert hit(client, name, world.rahim).status_code == ok_status(name)
+    assert hit(client, name, world.karim).status_code == 404
 
 
-@pytest.mark.parametrize("name", OBJECT_URLS)
+@pytest.mark.parametrize("name", list(OBJECT_URLS))
 def test_super_admin_sees_only_the_chosen_company(super_client, world, other_company, name):
     session = super_client.session
     session[SESSION_COMPANY_KEY] = world.company.pk
     session.save()
-    assert super_client.get(url_for(name, world.outsider)).status_code == 404
+    assert hit(super_client, name, world.outsider).status_code == 404
     session[SESSION_COMPANY_KEY] = other_company.pk
     session.save()
-    assert super_client.get(url_for(name, world.outsider)).status_code == ok_status(name)
+    assert hit(super_client, name, world.outsider).status_code == ok_status(name)
 
 
 @pytest.mark.parametrize("name", LIST_URLS)
 def test_list_pages_show_only_scoped_employees(admin_client, make_user, world, company, name):
     admin_html = admin_client.get(reverse(name)).content.decode()
     assert "Rahim" in admin_html and "Karim" in admin_html and "Outsider" not in admin_html
-    manager_client = Client()
-    login_as(manager_client, make_user(Role.MANAGER, company, email="m@este.test", departments=[world.pharmacy]))
-    manager_html = manager_client.get(reverse(name)).content.decode()
+    manager_html = manager_client(make_user, world, company).get(reverse(name)).content.decode()
     assert "Rahim" in manager_html and "Karim" not in manager_html and "Outsider" not in manager_html
 
 
-@pytest.mark.parametrize("name", OBJECT_URLS + LIST_URLS + ["dashboard:switch_company"])
+@pytest.mark.parametrize("name", list(OBJECT_URLS) + LIST_URLS + ["dashboard:switch_company"])
 def test_anonymous_is_sent_to_sign_in(client, world, name):
-    url = url_for(name, world.rahim) if name in OBJECT_URLS else reverse(name)
-    r = client.get(url)
+    r = hit(client, name, world.rahim) if name in OBJECT_URLS else client.get(reverse(name))
     assert r.status_code == 302 and r.url.startswith("/app/login?next=")
 
 
