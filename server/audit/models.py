@@ -13,6 +13,7 @@ class AuditLog(models.Model):
 
     class Action(models.TextChoices):
         LOGIN = "login", _("Signed in")
+        PASSWORD_OK = "password_ok", _("Password accepted; second factor pending")
         LOGOUT = "logout", _("Signed out")
         OTP_SETUP = "otp_setup", _("Set up two-factor authentication")
         OTP_VERIFY_FAILED = "otp_verify_failed", _("Two-factor code rejected")

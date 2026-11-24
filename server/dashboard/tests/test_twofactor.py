@@ -204,3 +204,40 @@ def test_setup_confirms_only_the_sessions_device(client, company_admin):
     assert len(r.context["codes"]) == 10
     mine.refresh_from_db()
     assert mine.confirmed
+
+
+def actions(user):
+    return list(AuditLog.objects.filter(user=user).order_by("at", "pk").values_list("action", flat=True))
+
+
+def test_login_is_audited_only_after_the_second_factor(client, company_admin):
+    device = TOTPDevice.objects.create(user=company_admin, name="Phone", confirmed=True)
+    password_login(client, company_admin.email)
+    assert actions(company_admin) == ["password_ok"]
+    client.post(VERIFY, {"token": code(device), "next": "/app/"})
+    assert actions(company_admin) == ["password_ok", "login"]
+
+
+def test_login_is_audited_after_forced_setup(client, company_admin):
+    password_login(client, company_admin.email)
+    assert actions(company_admin) == ["password_ok"]
+    client.get(SETUP)
+    client.post(SETUP, {"token": code(TOTPDevice.objects.get(user=company_admin, confirmed=False))})
+    assert actions(company_admin) == ["password_ok", "otp_setup", "login"]
+
+
+def test_signed_in_manager_turning_on_2fa_is_not_a_second_login(client, make_user, company):
+    manager = make_user(Role.MANAGER, company, email="m@este.test")
+    password_login(client, manager.email)
+    assert actions(manager) == ["login"]
+    client.get(SETUP)
+    client.post(SETUP, {"token": code(TOTPDevice.objects.get(user=manager, confirmed=False))})
+    assert actions(manager) == ["login", "otp_setup"]
+
+
+def test_manager_with_a_device_must_finish_the_second_factor_first(client, make_user, company):
+    manager = make_user(Role.MANAGER, company, email="m@este.test")
+    TOTPDevice.objects.create(user=manager, name="Phone", confirmed=True)
+    password_login(client, manager.email)
+    assert actions(manager) == ["password_ok"]
+    assert str(AuditLog.Action.PASSWORD_OK.label) == "Password accepted; second factor pending"

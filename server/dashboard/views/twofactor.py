@@ -39,7 +39,8 @@ def _safe_next(request):
 def otp_setup(request):
     """QR code + manual key + confirm code. On success, shows the backup codes once."""
     user = request.user
-    if not user.is_verified() and user_has_device(user, confirmed=True):
+    was_verified = user.is_verified()
+    if not was_verified and user_has_device(user, confirmed=True):
         # Any confirmed device (backup codes count) must be used first: a password alone never enrols a new one.
         return redirect(f"{reverse('dashboard:otp_verify')}?{urlencode({'next': reverse('dashboard:otp_setup')})}")
     if TOTPDevice.objects.filter(user=user, confirmed=True).exists():
@@ -53,6 +54,9 @@ def otp_setup(request):
             request.session.cycle_key()
             django_otp.login(request, device)
             audit(request, AuditLog.Action.OTP_SETUP, target=f"user:{user.pk}")
+            # Forced setup is the last step of signing in. A manager turning 2FA on was already signed in.
+            if not was_verified and otp_required(user):
+                audit(request, AuditLog.Action.LOGIN, target=f"user:{user.pk}")
             return render(request, "dashboard/auth/otp_backup_codes.html", {"codes": codes})
         audit(request, AuditLog.Action.OTP_VERIFY_FAILED, target=f"user:{user.pk}", stage="setup")
         form.add_error("token", _("That code did not match. Check that your phone's clock is correct and try again."))
@@ -82,6 +86,7 @@ def otp_verify(request):
         if device is not None:
             request.session.cycle_key()
             django_otp.login(request, device)
+            audit(request, AuditLog.Action.LOGIN, target=f"user:{user.pk}")
             return redirect(next_url)
         audit(request, AuditLog.Action.OTP_VERIFY_FAILED, target=f"user:{user.pk}", stage="verify")
         form.add_error("token", _("That code did not work. Try again, or use one of your backup codes."))
