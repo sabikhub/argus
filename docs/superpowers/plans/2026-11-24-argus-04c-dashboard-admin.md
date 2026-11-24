@@ -7360,5 +7360,28 @@ Files that change on the server in this plan:
 - **Known limits:**
   - Agents pick up capture, stealth and uninstall-password changes on their next `GET /api/agent/config`. A WebSocket push comes with Plan 7.
   - The forgot-password form still takes a little longer when the address exists (it sends an email). The page and the redirect are the same; the timing difference is not hidden.
-  - The PDF is built in the request. A 92-day attendance PDF for a larger company could take a few seconds; the 2000-row cap bounds it.
-  - Restoring a PC checks seats without a lock, so two simultaneous restores could pass the limit by one. Enrolment keeps its own locked check.
+  - The PDF is built in the request. A 92-day attendance PDF for a larger company could take a few seconds; the 2000-row cap (attendance, or apps plus websites) bounds it.
+
+---
+
+## Review fixes
+
+Done after Task 14, one commit per fix. Each fix started with a failing test. Suite: 1055 → 1090, no `F` or `E`. No migrations.
+
+- **I1. Row bounds.** `reports.cut_rows(query, data, limit)` cuts attendance rows, or app plus website rows together. When both lists must be cut, each keeps at least half of the limit unless the other needs less. The PDF uses `MAX_PDF_ROWS` (2000) and the page `MAX_PAGE_ROWS` (2000). Both show "Only the first 2000 rows … Download the CSV for all of them." The CSV is never cut.
+- **I2. Same-named employees.** `ProductivityRow` and `UsageRow` carry `group_id`, and `AttendanceRow` carries `employee_id`. The apps template regroups on `group_id`. `reports.employee_labels(employees)` runs over the viewer's scope. It labels a shared name "Rahim (Pharmacy)", or "Rahim #12" with no department, and adds `#id` when the department is shared as well. Department names are unique per company, so department groups need no label. Every CSV has an `Employee ID` or `Department ID` column after the name. The total row leaves it empty.
+- **I3. Health page.** `ops.storage_watch.check_storage` caches `{used_bytes, ratio, at}` under `argus:storage-usage` for 24 h. `analytics.rollup.rollup_recent` caches its finish time under `argus:last-rollup` with no timeout. The page reads both and shows "Not measured yet" or "Never" when they are missing. A test checks that the page runs no `SUM(` or `MAX(`.
+- **M1.** `ArgusPasswordResetConfirmView.get_user()` returns None for an inactive user. Django's token hash does not include `is_active`, so a link would otherwise outlive a deactivation.
+- **M2.** The CSV writer uses `csv.QUOTE_ALL`. The BOM and `safe_cell` stay.
+- **M4.**
+  - `analytics.dirty.mark_pairs(company, pairs)` upserts every `(employee, date)` in one `INSERT … ON CONFLICT` that rotates the token. `mark_dates` and `mark_recent_days_dirty` both use it.
+  - A department rule marks only that department's employees. A company rule marks everyone. An edit that moves a rule marks both departments, or everyone if either side is the whole company.
+  - `analytics.tasks.rollup_recent` takes `cache.add("argus:rollup-recent-lock", 1, 30 min)` and releases it in `finally`. An overlapping beat returns None.
+- **M5.** On the edit form the time zone help text says that existing daily summaries will be recomputed for the last 31 days. A save that changes the zone calls `mark_recent_days_dirty(company, every_day=True)`. That marks every day of the 31-day window, in the new zone, for each employee with a summary in it. A day without a summary may now have activity, and a day with one may now have none.
+- **M6.** Windows accounts: with 50 active employees or fewer, each row keeps its own `<select>`. With more, the page renders one `<datalist>` of "Name #id" and one text box per row. The server takes an id, a trailing `#id`, or a typed name that matches exactly one active employee in scope (ignoring case). Anything else gets "Pick an employee from the list" and changes nothing. This works without JS. A test checks the option count does not grow with the number of accounts.
+- **Seat race.** Restoring a PC checks the seat limit inside `transaction.atomic()`, after `Company.objects.select_for_update()`, as enrolment does.
+- **Decisions:**
+  - Same-name labels are worked out within the viewer's scope. A namesake the viewer cannot see adds no suffix.
+  - Every report CSV gets the id column, not only apps & websites.
+  - A time zone change marks only employees who have a summary in the window, not every employee. Marking someone with no activity would only write empty summaries, and those would bring inactive employees back into reports.
+  - A typed name that matches nobody now redirects with an error. It used to be a 404 for anything that was not an id.
