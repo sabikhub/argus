@@ -4642,3 +4642,26 @@ Files that change on the server in this plan:
   - No JS test runner: the player is covered by static checks and the Task 12 manual check.
   - Presigned URLs use `S3_PUBLIC_ENDPOINT_URL`, so browsers must reach the same S3 host as agents (unchanged from 4a).
   - A segment that crosses local midnight is listed on the day it starts.
+
+---
+
+## Review fixes
+
+Done after Task 12, one commit per fix (M5 and M6 share one, and so do the M8 count refresh and its index). Each fix started with a failing test. Suite: 689 → 733, no `F` or `E`.
+
+- **I1. Search N+1.** `capture.queries.nearest_screenshots(points)` and `videos_at(points)` take every `(session_id, at)` of the result page and run one query each. Each query reads each session's instants ±120 s, with overlapping windows merged, so hits months apart never load the months between. The picks are the same as the per-hit functions: the latest screenshot at or before `at`, then the earliest after it, the lowest monitor on equal times, the closer of the two, and "before" on a tie. A test compares both forms over a mixed fixture and over a real search. Another test caps a 50-hit search at 4 queries (it was 151).
+- **I2.** Opening a `keyword_keys` or `keyword_screen` alert writes `alert_view` ("Viewed an alert with captured text"), target `alert:<pk>`. Other alert types are not audited. Migration `audit/0005_alert_view_action`.
+- **I3.** The recordings event strip filters by the segment's session too. The same employee can be signed in on two sessions at once.
+- **M1.** Bulk acknowledge parses each id with `int()` and keeps it only if it is positive. `str.isdigit()` accepted `²`, which gave a 500.
+- **M2.** A segment covers `[start, end)`, ordered by `("monitor", "-start")` (`capture.queries.VIDEO_ORDER`), in both `video_at` and the `seek` fallback. Where two segments meet, the shared instant belongs to the later one. The exact end of the last segment is not covered. All callers handle `(None, None)`: search hides "Jump to video", the alert detail hides the recording link, and seek falls back to the day with a note.
+- **M3.** Removed the stray fence line from `argus.css`. A test now fails on any CSS line that starts with a backtick.
+- **M4.** The video audit dedupe also filters by `company`, so the `(company, -at)` index applies.
+- **M5/M6.** `player.js` resets `retries` on `playing`. On metadata it clamps `resumeAt` to `duration - 0.1` when the duration is finite. A start point past the end of the file used to be dropped and playback started at 0.
+- **M7.** Monitor-switch links point at the seek view: `employees/<id>/seek?at=<current segment start>&monitor=<n>`. On click, the script sets `at` to the segment start plus `position()`. The seek view takes that monitor's segment covering `at`, preferring the session of the activity event at that moment. Otherwise it takes that monitor's segment of the same local day whose start is nearest `at`, with `t` clamped to the segment. Failing both, it seeks as before. A bad `monitor` value is ignored. The isolation suite gained a scoped test for the `monitor` form. The link attribute is now `data-switch-seek` (it was `data-switch-start`).
+- **M8.**
+  - An htmx acknowledge returns the sidebar count slot (`#nav-open-alerts`, `display: contents`) with `hx-swap-oob="true"`. Bulk acknowledge is a plain form post, and its redirect re-renders the sidebar.
+  - Rule notify emails split on commas, semicolons and new lines. The help text now says so.
+  - Partial index `alert_open_by_company` on `Alert(company) WHERE acknowledged_at IS NULL`. Migration `alerts/0004_alert_open_by_company`.
+- **Known limits added:**
+  - Auto-advance stops at the last segment of the day. It does not cross into the next day's recordings.
+  - The new index is built with a plain `CREATE INDEX`, which locks writes to `alerts_alert` while it builds. That is fine at the current table size. A large table would need `AddIndexConcurrently`.
