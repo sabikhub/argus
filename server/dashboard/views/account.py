@@ -68,6 +68,12 @@ class ArgusPasswordResetConfirmView(PasswordResetConfirmView):
     success_url = reverse_lazy("dashboard:login")
     post_reset_login = False
 
+    def get_user(self, uidb64):
+        """A deactivated user's link is invalid. The token alone would stay valid: Django's token hash does not
+        include is_active."""
+        user = super().get_user(uidb64)
+        return user if user is not None and user.is_active else None
+
     def form_valid(self, form):
         response = super().form_valid(form)
         user = form.user

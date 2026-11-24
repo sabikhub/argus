@@ -144,3 +144,23 @@ def test_an_expired_link_is_refused(client, company_admin, settings, monkeypatch
     path = password_link(company_admin).removeprefix(settings.ARGUS_PUBLIC_BASE_URL)
     monkeypatch.undo()
     assert client.get(path).context["validlink"] is False
+
+
+def test_a_link_stops_working_when_the_user_is_deactivated(client, company_admin, settings):
+    path = password_link(company_admin).removeprefix(settings.ARGUS_PUBLIC_BASE_URL)
+    company_admin.is_active = False
+    company_admin.save(update_fields=["is_active"])
+    r = client.get(path)
+    assert r.status_code == 200 and r.context["validlink"] is False
+
+
+def test_an_opened_link_cannot_set_a_password_after_deactivation(client, company_admin, settings):
+    path = password_link(company_admin).removeprefix(settings.ARGUS_PUBLIC_BASE_URL)
+    set_url = client.get(path).url
+    company_admin.is_active = False
+    company_admin.save(update_fields=["is_active"])
+    r = client.post(set_url, {"new_password1": NEW, "new_password2": NEW})
+    assert r.status_code == 200 and r.context["validlink"] is False
+    company_admin.refresh_from_db()
+    assert company_admin.check_password(PASSWORD)
+    assert not AuditLog.objects.filter(action=AuditLog.Action.PASSWORD_SET).exists()
