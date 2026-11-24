@@ -39,6 +39,21 @@ class Migration(migrations.Migration):
             name='tsv',
             field=models.GeneratedField(db_persist=True, expression=django.contrib.postgres.search.SearchVector('text', config='simple'), output_field=django.contrib.postgres.search.SearchVectorField()),
         ),
+        # AddField filled received_at with the migration time for every existing row, which would make
+        # alerts.engine.evaluate_recent treat the whole history as freshly received. Use capture time instead.
+        # Runs before the received_at indexes are built so they are built once, on the final values.
+        # Django's FKs are DEFERRABLE INITIALLY DEFERRED; the UPDATEs queue FK trigger events, and Postgres
+        # refuses CREATE INDEX on a table with pending trigger events, so check them immediately here.
+        migrations.RunSQL(
+            sql=[
+                'SET CONSTRAINTS ALL IMMEDIATE;',
+                'UPDATE monitoring_activityevent SET received_at = "end";',
+                'UPDATE monitoring_keystrokeblock SET received_at = "end";',
+                'UPDATE monitoring_screentext SET received_at = captured_at;',
+                'SET CONSTRAINTS ALL DEFERRED;',
+            ],
+            reverse_sql=migrations.RunSQL.noop,
+        ),
         migrations.AddIndex(
             model_name='keystrokeblock',
             index=models.Index(fields=['received_at'], name='keys_received'),
