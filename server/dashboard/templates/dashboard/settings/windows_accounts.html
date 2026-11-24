@@ -1,0 +1,44 @@
+{% extends "dashboard/app.html" %}
+{% load i18n %}
+{% block title %}{% translate "Windows accounts" %} · Argus{% endblock %}
+{% block content %}
+{% include "dashboard/settings/_back.html" %}
+<div class="page-head"><h1>{% translate "Windows accounts" %}</h1></div>
+<p class="muted">{% translate "A Windows account appears when someone first signs in to a monitored PC. Map it to the employee who uses it. Its earlier activity, screenshots, recordings and alerts move with it, and daily summaries are recalculated." %}</p>
+{% if accounts %}
+<table class="table stack">
+  <thead>
+    <tr>
+      <th scope="col">{% translate "Windows account" %}</th>
+      <th scope="col">{% translate "Employee" %}</th>
+    </tr>
+  </thead>
+  <tbody>
+    {% for account in accounts %}
+    <tr>
+      <td data-label="{% translate 'Windows account' %}">
+        <div class="cell-main">
+          <span><strong>{{ account }}</strong>{% if not account.employee_id %} <span class="badge">{% translate "Not mapped" %}</span>{% endif %}</span>
+          <span class="muted help">{{ account.sid }}</span>
+        </div>
+      </td>
+      <td data-label="{% translate 'Employee' %}">
+        <form class="map-form" method="post" action="{% url 'dashboard:settings_windows_account_map' account.pk %}">
+          {% csrf_token %}
+          <label class="visually-hidden" for="wa-{{ account.pk }}">{% blocktranslate with name=account %}Employee for {{ name }}{% endblocktranslate %}</label>
+          <select id="wa-{{ account.pk }}" name="employee">
+            <option value="">{% translate "Not mapped" %}</option>
+            {% if account.employee and not account.employee.active %}<option value="{{ account.employee.pk }}" selected>{{ account.employee.name }} ({% translate "inactive" %})</option>{% endif %}
+            {% for e in employees %}<option value="{{ e.pk }}"{% if e.pk == account.employee_id %} selected{% endif %}>{{ e.name }}</option>{% endfor %}
+          </select>
+          <button class="btn" type="submit">{% translate "Save" %}</button>
+        </form>
+      </td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<p class="empty">{% translate "No Windows accounts yet. They appear once a PC is enrolled and someone signs in." %}</p>
+{% endif %}
+{% endblock %}

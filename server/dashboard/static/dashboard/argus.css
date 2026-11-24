@@ -352,3 +352,7 @@ textarea { min-height: 6rem; padding: 0.5rem 0.75rem; resize: vertical; }
 .token-box .notice { margin: 0; }
 .token-box .secret { display: block; font-size: 1rem; user-select: all; }
 .token-box .form-actions { padding-bottom: 0; }
+
+/* Plan 4c. Windows-account mapping: the select and its Save button share a row and wrap on narrow screens. */
+.map-form { display: flex; flex: 1; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 0.5rem; min-width: 0; }
+.map-form select { flex: 1 1 12rem; min-width: 0; }

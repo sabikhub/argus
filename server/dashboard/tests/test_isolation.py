@@ -127,6 +127,22 @@ ADMIN_URLS = {
     ),
     "dashboard:settings_tokens": ("get", admin_url("dashboard:settings_tokens"), 200, False),
     "dashboard:settings_token_revoke": ("post", admin_object_url("dashboard:settings_token_revoke", add_token), 302, True),
+    "dashboard:settings_windows_accounts": ("get", admin_url("dashboard:settings_windows_accounts"), 200, False),
+    "dashboard:settings_windows_account_map": (
+        "post", admin_object_url("dashboard:settings_windows_account_map", add_windows_account), 302, True,
+    ),
+    "dashboard:settings_employees": ("get", admin_url("dashboard:settings_employees"), 200, False),
+    "dashboard:settings_employee_new": ("get", admin_url("dashboard:settings_employee_new"), 200, False),
+    "dashboard:settings_employee_edit": (
+        "get", admin_object_url("dashboard:settings_employee_edit", lambda company: make_employee(company, "Temp")), 200, True,
+    ),
+    "dashboard:settings_departments": ("get", admin_url("dashboard:settings_departments"), 200, False),
+    "dashboard:settings_department_edit": (
+        "get", admin_object_url("dashboard:settings_department_edit", add_department), 200, True,
+    ),
+    "dashboard:settings_department_delete": (
+        "post", admin_object_url("dashboard:settings_department_delete", add_department), 302, True,
+    ),
 }  # end ADMIN_URLS
 ADMIN_OBJECT_URLS = [name for name, case in ADMIN_URLS.items() if case[3]]
 

@@ -13,6 +13,9 @@ SECTIONS = [
     ("dashboard:settings_uninstall", _("Uninstall password"), _("The password needed to remove Argus from a PC.")),
     ("dashboard:settings_devices", _("PCs"), _("Monitored PCs, their health, and revoking one.")),
     ("dashboard:settings_tokens", _("Enrolment tokens"), _("Tokens that let a new PC join.")),
+    ("dashboard:settings_windows_accounts", _("Windows accounts"), _("Which employee each Windows sign-in belongs to.")),
+    ("dashboard:settings_employees", _("Employees"), _("Names, departments, managers, and who is active.")),
+    ("dashboard:settings_departments", _("Departments"), _("Departments, for rules, reports and managers.")),
 ]  # end SECTIONS
 
 
