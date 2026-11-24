@@ -47,11 +47,10 @@ def test_monitor_switch_appears_with_two_monitors(admin_client, world):
     second = add_video(world.rahim, local(PAST, 9, 1), monitor=1)
     html = admin_client.get(url(world.rahim, "?date=2026-11-20")).content.decode()
     assert '<nav class="monitor-switch" aria-label="Monitor">' in html
-    assert f'href="?segment={second.pk}" data-switch-start="{int(second.start.timestamp())}">Monitor 2</a>' in html
-    assert (
-        f'href="?segment={primary.pk}" data-switch-start="{int(primary.start.timestamp())}" aria-current="true">Monitor 1</a>'
-        in html
-    )
+    seek = f"/app/employees/{world.rahim.pk}/seek?at={int(primary.start.timestamp())}&amp;monitor="
+    assert f'href="{seek}1" data-switch-seek>Monitor 2</a>' in html
+    assert f'href="{seek}0" data-switch-seek aria-current="true">Monitor 1</a>' in html
+    assert second.pk  # reached through the seek view, see test_seek.py
 
 
 def test_single_monitor_has_no_switch(admin_client, world):

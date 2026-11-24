@@ -236,3 +236,18 @@ def test_super_admin_edits_rules_only_in_the_chosen_company(super_client, world,
 def test_anonymous_admin_urls_go_to_sign_in(client, world, name):
     r = admin_hit(client, name, world.company)
     assert r.status_code == 302 and r.url.startswith("/app/login?next=")
+
+
+def test_seek_on_a_monitor_is_scoped_too(admin_client, client, make_user, world, company):
+    """`?monitor=` picks among the employee's segments, so it must be as tightly scoped as the plain form."""
+    moment = timezone.now().replace(microsecond=0)
+    for employee in (world.rahim, world.karim, world.outsider):
+        add_video(employee, moment, monitor=1)
+    query = f"?at={int(moment.timestamp())}&monitor=1"
+    seek = lambda employee: reverse("dashboard:employee_seek", args=[employee.pk]) + query  # noqa: E731
+    assert admin_client.get(seek(world.outsider)).status_code == 404
+    assert admin_client.get(seek(world.rahim)).status_code == 302
+    login_as(client, make_user(Role.MANAGER, company, email="m@este.test", departments=[world.pharmacy]))
+    assert client.get(seek(world.karim)).status_code == 404
+    r = client.get(seek(world.rahim))
+    assert r.status_code == 302 and "segment=" in r.url

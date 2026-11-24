@@ -15,7 +15,7 @@
     {% if player.monitors|length > 1 %}
     <nav class="monitor-switch" aria-label="{% translate 'Monitor' %}">
       {% for switch in player.switches %}
-      <a class="btn" href="?segment={{ switch.segment.pk }}" data-switch-start="{{ switch.segment.start|date:'U' }}"{% if switch.current %} aria-current="true"{% endif %}>{% blocktranslate with n=switch.monitor.label %}Monitor {{ n }}{% endblocktranslate %}</a>
+      <a class="btn" href="{% url 'dashboard:employee_seek' employee.pk %}?at={{ player.current.start|date:'U' }}&amp;monitor={{ switch.monitor.number|unlocalize }}" data-switch-seek{% if switch.current %} aria-current="true"{% endif %}>{% blocktranslate with n=switch.monitor.label %}Monitor {{ n }}{% endblocktranslate %}</a>
       {% endfor %}
     </nav>
     {% endif %}

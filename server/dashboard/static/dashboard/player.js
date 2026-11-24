@@ -171,13 +171,12 @@
       });
     });
 
-    // Switching monitor keeps the moment: t there = this segment's start + position here - that segment's start.
-    Array.prototype.forEach.call(root.querySelectorAll("[data-switch-start]"), function (link) {
+    // Switching monitor keeps the moment: the link asks the seek view for that monitor's recording at this
+    // segment's start + the position here. Without JS the link carries the segment start.
+    Array.prototype.forEach.call(root.querySelectorAll("[data-switch-seek]"), function (link) {
       link.addEventListener("click", function () {
-        var other = parseFloat(link.getAttribute("data-switch-start"));
-        if (!isFinite(other)) return;
         var url = new URL(link.getAttribute("href"), window.location.href);
-        url.searchParams.set("t", String(Math.max(0, Math.floor(segmentStart + position() - other))));
+        url.searchParams.set("at", String(Math.floor(segmentStart + position())));
         link.setAttribute("href", url.pathname + url.search);
       });
     });

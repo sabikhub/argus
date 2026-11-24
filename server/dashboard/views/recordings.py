@@ -11,7 +11,14 @@ from django.views.decorators.http import require_GET
 from analytics.rollup import day_bounds
 from capture.models import VideoSegment
 from dashboard.scoping import get_scoped_or_404, scoped
-from dashboard.services.recordings import SPEEDS, build_player, seconds_between, seek, segment_events
+from dashboard.services.recordings import (
+    SPEEDS,
+    build_player,
+    seconds_between,
+    seek,
+    seek_on_monitor,
+    segment_events,
+)
 from dashboard.views.employees import employee_or_404, tab_context
 from monitoring.models import ActivityEvent
 
@@ -89,18 +96,25 @@ def _instant(value):
 
 @require_GET
 def employee_seek(request, pk):
-    """Timeline click: a 302 to the recording covering `?at=`, or to that local day's recordings with a note."""
+    """Timeline click: a 302 to the recording covering `?at=`, or to that local day's recordings with a note.
+
+    `&monitor=<n>` (the player's monitor switch) prefers that monitor: its segment covering `at`, else its
+    nearest segment that local day, else the plain seek.
+    """
     employee = employee_or_404(request, pk)
     url = reverse("dashboard:employee_recordings", args=[employee.pk])
     at = _instant(request.GET.get("at"))
     if at is None:
         return redirect(url)
-    segment_pk, offset = seek(
-        scoped(ActivityEvent.objects.filter(employee=employee), request),
-        scoped(VideoSegment.objects.filter(employee=employee), request),
-        at,
-    )
+    events = scoped(ActivityEvent.objects.filter(employee=employee), request)
+    segments = scoped(VideoSegment.objects.filter(employee=employee), request)
+    day = at.astimezone(ZoneInfo(request.company.timezone)).date()
+    segment_pk = None
+    monitor = _int(request.GET.get("monitor"))
+    if monitor is not None and monitor >= 0:
+        segment_pk, offset = seek_on_monitor(events, segments, at, monitor, *day_bounds(day, request.company.timezone))
     if segment_pk is None:
-        day = at.astimezone(ZoneInfo(request.company.timezone)).date()
+        segment_pk, offset = seek(events, segments, at)
+    if segment_pk is None:
         return redirect(f"{url}?{urlencode({'date': day.isoformat(), 'missing': 1})}")
     return redirect(f"{url}?{urlencode({'segment': segment_pk, 't': int(offset)})}")

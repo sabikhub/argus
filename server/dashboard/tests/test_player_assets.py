@@ -35,7 +35,7 @@ def test_player_script_handles_speed_seek_switch_and_auto_advance():
     js = _static("dashboard/player.js")
     for needle in (
         "[data-speed]", "playbackRate", "sessionStorage", "currentTime", '"timeupdate"', '"ended"', "data-next-url",
-        "autoplay=1", "data-switch-start", "scrollLeft", '"error"', "data-events-url",
+        "autoplay=1", "data-switch-seek", "scrollLeft", '"error"', "data-events-url",
     ):
         assert needle in js, needle
 

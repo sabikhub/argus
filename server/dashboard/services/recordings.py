@@ -147,3 +147,24 @@ def seek(events, segments, at):
     if segment is None:
         return None, None
     return segment.pk, seconds_between(segment.start, at)
+
+
+def seek_on_monitor(events, segments, at, monitor, day_start, day_end):
+    """(segment pk, offset seconds) on one monitor at the instant `at`, for the monitor switch; or (None, None).
+
+    The monitor's segment covering `at` (in the session of the activity event at that moment if it has one),
+    else the monitor's segment of the day [day_start, day_end) whose start is nearest `at`, with the offset
+    clamped to that segment. Both querysets must already be scoped and filtered to the employee.
+    """
+    on_monitor = segments.filter(monitor=monitor)
+    covering = on_monitor.filter(start__lte=at, end__gt=at).order_by("-start").only("pk", "start")
+    event = overlapping(events, at, at + timedelta(seconds=1)).order_by("-start").only("session_id").first()
+    segment = covering.filter(session_id=event.session_id).first() if event is not None else None
+    segment = segment or covering.first()
+    if segment is not None:
+        return segment.pk, seconds_between(segment.start, at)
+    day = on_monitor.filter(start__gte=day_start, start__lt=day_end).only("pk", "start", "end")
+    segment = min(day, key=lambda s: (abs(seconds_between(s.start, at)), s.start), default=None)
+    if segment is None:
+        return None, None
+    return segment.pk, min(max(seconds_between(segment.start, at), 0.0), seconds_between(segment.start, segment.end))
