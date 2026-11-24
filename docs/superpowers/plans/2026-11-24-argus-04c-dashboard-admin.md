@@ -7361,6 +7361,7 @@ Files that change on the server in this plan:
   - Agents pick up capture, stealth and uninstall-password changes on their next `GET /api/agent/config`. A WebSocket push comes with Plan 7.
   - The forgot-password form still takes a little longer when the address exists (it sends an email). The page and the redirect are the same; the timing difference is not hidden.
   - The PDF is built in the request. A 92-day attendance PDF for a larger company could take a few seconds; the 2000-row cap (attendance, or apps plus websites) bounds it.
+  - The per-email forgot-password limit (5 per hour) can be used up by anyone who knows a user's address, which delays that user's reset emails for up to an hour. Nothing is revealed about whether the address exists. Accepted for now.
 
 ---
 
