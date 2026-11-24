@@ -19,6 +19,7 @@ from dashboard.views import (
     settings_people,
     settings_rules,
     settings_users,
+    superadmin,
     twofactor,
 )
 
@@ -76,6 +77,11 @@ urlpatterns = [
     path("settings/users/<int:pk>/reset-2fa", settings_users.user_reset_2fa, name="settings_user_reset_2fa"),
     path("settings/audit", settings_audit.audit_list, name="settings_audit"),
     path("settings/audit/export.csv", settings_audit.audit_csv, name="settings_audit_csv"),
+    path("superadmin/", superadmin.company_list, name="superadmin"),
+    path("superadmin/companies/new", superadmin.company_new, name="superadmin_company_new"),
+    path("superadmin/companies/<int:pk>", superadmin.company_edit, name="superadmin_company"),
+    path("superadmin/companies/<int:pk>/invite", superadmin.company_invite, name="superadmin_company_invite"),
+    path("superadmin/health", superadmin.health, name="superadmin_health"),
     path("employees/<int:pk>/", employees.employee_timeline, name="employee_timeline"),
     path("employees/<int:pk>/activity", employees.employee_activity, name="employee_activity"),
     path("employees/<int:pk>/screenshots", employees.employee_screenshots, name="employee_screenshots"),

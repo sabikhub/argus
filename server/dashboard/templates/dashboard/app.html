@@ -20,6 +20,7 @@
       <a href="{% url 'dashboard:alerts' %}"{% if nav == "alerts" %} aria-current="page"{% endif %}>{% translate "Alerts" %}{% include "dashboard/partials/nav_open_alerts.html" with oob=False %}</a>
       <a href="{% url 'dashboard:reports' %}"{% if nav == "reports" %} aria-current="page"{% endif %}>{% translate "Reports" %}</a>
       {% if request.user.role != "manager" %}<a href="{% url 'dashboard:settings' %}"{% if nav == "settings" %} aria-current="page"{% endif %}>{% translate "Settings" %}</a>{% endif %}
+      {% if request.user.role == "super_admin" %}<a href="{% url 'dashboard:superadmin' %}"{% if nav == "superadmin" %} aria-current="page"{% endif %}>{% translate "Admin console" %}</a>{% endif %}
     </nav>
     <div class="account">
       <span class="who">{{ request.user.email }}<br><span class="muted">{{ request.user.get_role_display }}</span></span>

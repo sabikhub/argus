@@ -177,8 +177,30 @@ REPORT_EXPORTS = {
 }  # end REPORT_EXPORTS
 
 
+# Super-admin console: name -> (method, build(company) -> URL, status for a super admin with no company chosen).
+SUPER_URLS = {
+    "dashboard:superadmin": ("get", lambda company: reverse("dashboard:superadmin"), 200),
+    "dashboard:superadmin_company_new": ("get", lambda company: reverse("dashboard:superadmin_company_new"), 200),
+    "dashboard:superadmin_company": (
+        "get", lambda company: reverse("dashboard:superadmin_company", args=[company.pk]), 200,
+    ),
+    "dashboard:superadmin_company_invite": (
+        "post", lambda company: reverse("dashboard:superadmin_company_invite", args=[company.pk]), 200,
+    ),
+    "dashboard:superadmin_health": ("get", lambda company: reverse("dashboard:superadmin_health"), 200),
+}  # end SUPER_URLS
+
+
+def super_hit(client, name, company):
+    method, build, _ = SUPER_URLS[name]
+    return getattr(client, method)(build(company))
+
+
 def all_suite_urls():
-    return set(OBJECT_URLS) | set(LIST_URLS) | set(ADMIN_URLS) | ACCOUNT_URLS | SPECIAL_URLS | set(REPORT_EXPORTS)
+    return (
+        set(OBJECT_URLS) | set(LIST_URLS) | set(ADMIN_URLS) | ACCOUNT_URLS | SPECIAL_URLS | set(REPORT_EXPORTS)
+        | set(SUPER_URLS)
+    )
 
 
 @pytest.fixture(autouse=True)
@@ -360,4 +382,26 @@ def test_report_exports_list_only_scoped_employees(admin_client, make_user, worl
 @pytest.mark.parametrize("name", list(REPORT_EXPORTS))
 def test_anonymous_report_exports_go_to_sign_in(client, world, name):
     r = client.get(reverse(name))
+    assert r.status_code == 302 and r.url.startswith("/app/login?next=")
+
+
+@pytest.mark.parametrize("name", list(SUPER_URLS))
+def test_the_console_works_for_a_super_admin_without_a_company(super_client, world, name):
+    assert SESSION_COMPANY_KEY not in super_client.session
+    assert super_hit(super_client, name, world.company).status_code == SUPER_URLS[name][2]
+
+
+@pytest.mark.parametrize("name", list(SUPER_URLS))
+def test_company_admins_get_404_on_the_console(admin_client, world, name):
+    assert super_hit(admin_client, name, world.company).status_code == 404
+
+
+@pytest.mark.parametrize("name", list(SUPER_URLS))
+def test_managers_get_404_on_the_console(make_user, world, company, name):
+    assert super_hit(manager_client(make_user, world, company), name, company).status_code == 404
+
+
+@pytest.mark.parametrize("name", list(SUPER_URLS))
+def test_anonymous_console_urls_go_to_sign_in(client, world, name):
+    r = super_hit(client, name, world.company)
     assert r.status_code == 302 and r.url.startswith("/app/login?next=")

@@ -41,3 +41,20 @@ def company_admin_only(view):
         return view(request, *args, **kwargs)
 
     return wrapper
+
+
+def super_admin_only(view):
+    """The super-admin console. Anyone else gets a 404, and it runs with no company chosen.
+
+    Apply it as the outermost decorator: the wrapper carries the dashboard_no_company marker that
+    DashboardAccessMiddleware reads.
+    """
+
+    @wraps(view)
+    def wrapper(request, *args, **kwargs):
+        if getattr(request.user, "role", None) != Role.SUPER_ADMIN:
+            raise Http404
+        return view(request, *args, **kwargs)
+
+    wrapper.dashboard_no_company = True
+    return wrapper

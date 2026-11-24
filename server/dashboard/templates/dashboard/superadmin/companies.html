@@ -1,0 +1,42 @@
+{% extends "dashboard/app.html" %}
+{% load i18n %}
+{% block title %}{% translate "Admin console" %} · Argus{% endblock %}
+{% block content %}
+<div class="page-head">
+  <h1>{% translate "Companies" %}</h1>
+  <div class="row-actions">
+    <a class="btn" href="{% url 'dashboard:superadmin_health' %}">{% translate "Server health" %}</a>
+    <a class="btn btn-primary" href="{% url 'dashboard:superadmin_company_new' %}">{% translate "New company" %}</a>
+  </div>
+</div>
+{% if rows %}
+<table class="table stack">
+  <thead>
+    <tr>
+      <th scope="col">{% translate "Company" %}</th>
+      <th scope="col">{% translate "Time zone" %}</th>
+      <th scope="col">{% translate "Plan" %}</th>
+      <th scope="col" class="num">{% translate "Seats used" %}</th>
+      <th scope="col" class="num">{% translate "Users" %}</th>
+      <th scope="col">{% translate "Stealth" %}</th>
+      <th scope="col">{% translate "Created" %}</th>
+    </tr>
+  </thead>
+  <tbody>
+    {% for row in rows %}
+    <tr>
+      <td data-label="{% translate 'Company' %}"><a class="cell-link" href="{% url 'dashboard:superadmin_company' row.company.pk %}">{{ row.company.name }}</a></td>
+      <td data-label="{% translate 'Time zone' %}">{{ row.company.timezone }}</td>
+      <td data-label="{% translate 'Plan' %}">{{ row.company.plan }}</td>
+      <td class="num" data-label="{% translate 'Seats used' %}">{{ row.seats_used }} / {{ row.company.seat_limit }}</td>
+      <td class="num" data-label="{% translate 'Users' %}">{{ row.users }}</td>
+      <td data-label="{% translate 'Stealth' %}">{% if row.company.stealth %}{% translate "On" %}{% else %}{% translate "Off" %}{% endif %}</td>
+      <td data-label="{% translate 'Created' %}">{{ row.company.created_at|date:"j M Y" }}</td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<p class="empty">{% translate "No companies yet." %}</p>
+{% endif %}
+{% endblock %}
