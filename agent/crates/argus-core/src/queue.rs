@@ -47,6 +47,38 @@ fn seq_name(seq: u64) -> String {
     format!("{seq:020}.json")
 }
 
+/// A committed queue record is `<seq>.json`. A `<seq>.tmp` is a half-written
+/// record from a crash mid-rename and must never be parsed as a real record
+/// (it would deserialize-fail and brick the queue), so both scanners accept
+/// only the `.json` extension.
+fn is_json_extension(path: &Path) -> bool {
+    path.extension().and_then(|e| e.to_str()) == Some("json")
+}
+
+/// Parse `<seq>.json` into its sequence number, ignoring any other file.
+fn seq_of(path: &Path) -> Option<u64> {
+    if !is_json_extension(path) {
+        return None;
+    }
+    path.file_stem()
+        .and_then(|s| s.to_str())
+        .and_then(|stem| stem.parse::<u64>().ok())
+}
+
+/// Delete any stray `*.tmp` left by a crash mid-write, so the cap and scanners
+/// never account for half-written records.
+fn clean_tmp(dir: &Path) -> Result<(), CoreError> {
+    if dir.exists() {
+        for entry in std::fs::read_dir(dir)? {
+            let path = entry?.path();
+            if path.extension().and_then(|e| e.to_str()) == Some("tmp") {
+                remove_if_exists(&path)?;
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Highest sequence used across both dirs, so a single counter orders everything.
 fn scan_max_seq(dirs: &[&Path]) -> Result<u64, CoreError> {
     let mut max = 0u64;
@@ -55,11 +87,8 @@ fn scan_max_seq(dirs: &[&Path]) -> Result<u64, CoreError> {
             continue;
         }
         for entry in std::fs::read_dir(dir)? {
-            let entry = entry?;
-            if let Some(stem) = entry.path().file_stem().and_then(|s| s.to_str()) {
-                if let Ok(n) = stem.parse::<u64>() {
-                    max = max.max(n);
-                }
+            if let Some(n) = seq_of(&entry?.path()) {
+                max = max.max(n);
             }
         }
     }
@@ -71,10 +100,8 @@ fn read_dir_sorted(dir: &Path) -> Result<Vec<(u64, PathBuf)>, CoreError> {
     if dir.exists() {
         for entry in std::fs::read_dir(dir)? {
             let path = entry?.path();
-            if let Some(stem) = path.file_stem().and_then(|s| s.to_str()) {
-                if let Ok(n) = stem.parse::<u64>() {
-                    out.push((n, path));
-                }
+            if let Some(n) = seq_of(&path) {
+                out.push((n, path));
             }
         }
     }
@@ -88,6 +115,9 @@ impl Queue {
         let media_dir = root.join("media");
         std::fs::create_dir_all(&events_dir)?;
         std::fs::create_dir_all(&media_dir)?;
+        // Drop any half-written `*.tmp` from a crash before scanning.
+        clean_tmp(&events_dir)?;
+        clean_tmp(&media_dir)?;
         let next_seq = scan_max_seq(&[&events_dir, &media_dir])? + 1;
         Ok(Queue {
             events_dir,
@@ -259,6 +289,34 @@ mod tests {
             trigger: UploadTrigger::Interval,
             file_path,
         }
+    }
+
+    #[test]
+    fn stray_tmp_file_does_not_poison_queue_and_is_cleaned() {
+        let dir = tempfile::tempdir().unwrap();
+        {
+            let mut q = Queue::open(dir.path(), DEFAULT_CAP_BYTES).unwrap();
+            q.push_event(&activity(1)).unwrap();
+        }
+        // Simulate a mid-write crash: partial `*.tmp` files left in both dirs.
+        // With `file_stem` parsing these would read as seq 2 / seq 3 and then
+        // fail to deserialize, bricking the whole queue.
+        let events_dir = dir.path().join("events");
+        let media_dir = dir.path().join("media");
+        let stray_ev = events_dir.join("00000000000000000002.tmp");
+        let stray_media = media_dir.join("00000000000000000003.tmp");
+        std::fs::write(&stray_ev, b"{partial").unwrap();
+        std::fs::write(&stray_media, b"garbage").unwrap();
+
+        let q = Queue::open(dir.path(), DEFAULT_CAP_BYTES).unwrap();
+        let evs = q.events().unwrap();
+        assert_eq!(evs.len(), 1);
+        assert_eq!(evs[0].1, activity(1));
+        assert_eq!(q.media_pending().unwrap().len(), 0);
+        assert_eq!(q.media_bytes().unwrap(), 0);
+        // Stray tmp files are cleaned up on open.
+        assert!(!stray_ev.exists(), "stray events/*.tmp must be removed");
+        assert!(!stray_media.exists(), "stray media/*.tmp must be removed");
     }
 
     #[test]
