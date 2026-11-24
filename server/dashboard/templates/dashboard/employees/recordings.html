@@ -1,5 +1,6 @@
 {% extends "dashboard/employees/detail_base.html" %}
-{% load i18n l10n %}
+{% load i18n l10n static %}
+{% block scripts %}<script src="{% static 'dashboard/player.js' %}" defer></script>{% endblock %}
 {% block tab %}
 {% if missing %}
 <p class="notice">{% translate "No recording covers that moment." %} {% translate "These are the day's recordings." %}</p>
