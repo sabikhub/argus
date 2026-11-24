@@ -99,6 +99,9 @@ REDIS_URL = os.environ.get("REDIS_URL", "redis://redis:6379/0")
 CELERY_BROKER_URL = REDIS_URL
 CELERY_TIMEZONE = "UTC"
 CELERY_TASK_ACKS_LATE = True
+# With acks_late, Redis redelivers any task unacked after visibility_timeout (default 1 h). The nightly
+# purge can run longer than that, so allow 4 h before it is assumed lost and run a second time.
+CELERY_BROKER_TRANSPORT_OPTIONS = {"visibility_timeout": 4 * 3600}
 
 CACHES = {"default": {"BACKEND": "django.core.cache.backends.redis.RedisCache", "LOCATION": REDIS_URL}}
 

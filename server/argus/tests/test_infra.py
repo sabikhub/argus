@@ -19,6 +19,13 @@ def test_sweep_missing_thumbs_scheduled_hourly():
     assert len(entry["schedule"].minute) == 1
 
 
+def test_sweep_orphans_scheduled_daily_at_22_utc():
+    entry = app.conf.beat_schedule["sweep-orphans"]
+    assert entry["task"] == "ops.tasks.sweep_orphans"
+    assert entry["schedule"].hour == {22}
+    assert entry["schedule"].minute == {0}
+
+
 def test_redis_reachable():
     assert redis.Redis.from_url(settings.CELERY_BROKER_URL).ping() is True
 
