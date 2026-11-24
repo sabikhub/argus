@@ -15,3 +15,21 @@ class TenantModel(models.Model):
 
     class Meta:
         abstract = True
+
+
+def scope_for_user(queryset, user):
+    """Limit a tenant queryset to what `user` may see. The single source of truth for tenant isolation."""
+    if user is None or not getattr(user, "is_authenticated", False):
+        return queryset.none()
+    role = getattr(user, "role", None)
+    if role == "super_admin":
+        return queryset
+    if role not in ("company_admin", "manager") or getattr(user, "company_id", None) is None:
+        return queryset.none()
+    queryset = queryset.filter(company_id=user.company_id)
+    if role == "manager":
+        path = getattr(queryset.model, "EMPLOYEE_PATH", None)
+        if path is not None:
+            lookup = f"{path}__department__in" if path else "department__in"
+            queryset = queryset.filter(**{lookup: user.managed_departments.all()})
+    return queryset
