@@ -69,3 +69,34 @@ def test_map_rejects_employee_from_other_company(session, other_company):
     outsider = Employee.objects.create(company=other_company, name="Outsider")
     with pytest.raises(ValueError):
         map_windows_account(session.windows_account, outsider)
+
+
+from django.contrib.postgres.search import SearchQuery
+
+
+def _query(q):
+    return SearchQuery(q, search_type="websearch", config="simple")
+
+
+@pytest.mark.django_db
+def test_screen_text_tsv_matches_bangla_and_english(agent_session):
+    now = timezone.now()
+    ScreenText.objects.create(
+        company=agent_session.company, session=agent_session, event_id=uuid.uuid4(),
+        captured_at=now, source="screenshot", text="প্যারাসিটামল ৫০০ বিক্রি Salary sheet",
+    )
+    assert ScreenText.objects.filter(tsv=_query("প্যারাসিটামল")).count() == 1
+    assert ScreenText.objects.filter(tsv=_query("salary")).count() == 1
+    assert ScreenText.objects.filter(tsv=_query("SALARY -sheet")).count() == 0
+    assert ScreenText.objects.filter(tsv=_query("invoice")).count() == 0
+
+
+@pytest.mark.django_db
+def test_keystroke_tsv_and_received_at(agent_session):
+    now = timezone.now()
+    row = KeystrokeBlock.objects.create(
+        company=agent_session.company, session=agent_session, event_id=uuid.uuid4(),
+        start=now, end=now, app="chrome.exe", text="send me the password",
+    )
+    assert KeystrokeBlock.objects.filter(tsv=_query("password")).count() == 1
+    assert row.received_at is not None

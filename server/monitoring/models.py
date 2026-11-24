@@ -1,5 +1,8 @@
 from django.conf import settings
+from django.contrib.postgres.indexes import GinIndex
+from django.contrib.postgres.search import SearchVector, SearchVectorField
 from django.db import models
+from django.utils import timezone
 
 from companies.tenancy import TenantModel
 
@@ -52,6 +55,16 @@ class Session(TenantModel):
         ]
 
 
+def search_vector_column():
+    """Stored tsvector of `text`. The 'simple' config lowercases and splits on punctuation and spaces,
+    with no stemming, so Bangla and English both tokenise (checked on postgres:16-alpine)."""
+    return models.GeneratedField(
+        expression=SearchVector("text", config="simple"),
+        output_field=SearchVectorField(),
+        db_persist=True,
+    )
+
+
 class CapturedRow(TenantModel):
     """Common fields for every row uploaded by the agent. event_id makes ingest idempotent."""
 
@@ -60,6 +73,8 @@ class CapturedRow(TenantModel):
     event_id = models.UUIDField(unique=True)
     session = models.ForeignKey(Session, on_delete=models.CASCADE, related_name="+")
     employee = models.ForeignKey(Employee, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    # Server receive time. Lets the alert sweep re-check recently ingested rows whatever their capture time.
+    received_at = models.DateTimeField(default=timezone.now, editable=False)
 
     class Meta:
         abstract = True
@@ -85,9 +100,14 @@ class KeystrokeBlock(CapturedRow):
     title = models.CharField(max_length=1024, blank=True)
     url = models.CharField(max_length=2048, blank=True)
     text = models.TextField()
+    tsv = search_vector_column()
 
     class Meta:
-        indexes = [models.Index(fields=["employee", "start"], name="keys_employee_start")]
+        indexes = [
+            models.Index(fields=["employee", "start"], name="keys_employee_start"),
+            models.Index(fields=["received_at"], name="keys_received"),
+            GinIndex(fields=["tsv"], name="keys_tsv"),
+        ]
 
 
 class ScreenText(CapturedRow):
@@ -99,6 +119,11 @@ class ScreenText(CapturedRow):
     source = models.CharField(max_length=16, choices=Source.choices)
     ref_id = models.CharField(max_length=128, blank=True)
     text = models.TextField()
+    tsv = search_vector_column()
 
     class Meta:
-        indexes = [models.Index(fields=["employee", "captured_at"], name="screentext_employee_time")]
+        indexes = [
+            models.Index(fields=["employee", "captured_at"], name="screentext_employee_time"),
+            models.Index(fields=["received_at"], name="screentext_received"),
+            GinIndex(fields=["tsv"], name="screentext_tsv"),
+        ]
