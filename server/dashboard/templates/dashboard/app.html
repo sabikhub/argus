@@ -18,6 +18,7 @@
       <a href="{% url 'dashboard:employees' %}"{% if nav == "employees" %} aria-current="page"{% endif %}>{% translate "Employees" %}</a>
       <a href="{% url 'dashboard:search' %}"{% if nav == "search" %} aria-current="page"{% endif %}>{% translate "Search" %}</a>
       <a href="{% url 'dashboard:alerts' %}"{% if nav == "alerts" %} aria-current="page"{% endif %}>{% translate "Alerts" %}{% include "dashboard/partials/nav_open_alerts.html" with oob=False %}</a>
+      <a href="{% url 'dashboard:reports' %}"{% if nav == "reports" %} aria-current="page"{% endif %}>{% translate "Reports" %}</a>
     </nav>
     <div class="account">
       <span class="who">{{ request.user.email }}<br><span class="muted">{{ request.user.get_role_display }}</span></span>

@@ -323,3 +323,11 @@ textarea { min-height: 6rem; padding: 0.5rem 0.75rem; resize: vertical; }
 .type-list { display: grid; gap: 0.5rem; margin: 0; padding: 0; list-style: none; }
 .type-list a { display: flex; align-items: center; min-height: var(--tap); color: var(--text); font-weight: 600; text-decoration: none; }
 .type-list a:hover { border-color: var(--accent); }
+
+/* Plan 4c. Reports: the totals row, group headings, and a totals row that stays a card on phones. */
+.table tfoot td { border-bottom: 0; font-weight: 650; }
+.group-head { margin: 1rem 0 0.25rem; font-size: 0.9375rem; overflow-wrap: anywhere; }
+.group-head:first-of-type { margin-top: 0.25rem; }
+@media (max-width: 767.98px) {
+  .stack tfoot { display: block; width: 100%; }
+}

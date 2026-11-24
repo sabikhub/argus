@@ -1,0 +1,18 @@
+{% load i18n argus_tags %}
+{% regroup rows by group as buckets %}
+{% for g in buckets %}
+<h3 class="group-head">{{ g.grouper }}</h3>
+<table class="table stack">
+  <thead><tr><th scope="col">{{ heading }}</th><th scope="col" class="num">{% translate "Time" %}</th></tr></thead>
+  <tbody>
+    {% for row in g.list %}
+    <tr>
+      <td data-label="{{ heading }}">{{ row.label }}</td>
+      <td class="num" data-label="{% translate 'Time' %}">{{ row.seconds|hm }}</td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% empty %}
+<p class="empty">{% translate "Nothing recorded in this range." %}</p>
+{% endfor %}

@@ -74,6 +74,7 @@ LIST_URLS = [
     "dashboard:employees",
     "dashboard:search",
     "dashboard:alerts",
+    "dashboard:reports",
 ]  # end LIST_URLS
 # Sign-in, 2FA, company switching and passwords are covered by their own modules
 # (test_auth, test_twofactor, test_tenant, test_passwords).
@@ -118,8 +119,19 @@ def admin_hit(client, name, company):
     return getattr(client, method)(build(company))
 
 
+def csv_body(response):
+    assert response.status_code == 200
+    return b"".join(response.streaming_content).decode("utf-8-sig")
+
+
+# Report exports: name -> body(response) as text. Covered by the scoped and anonymous tests at the end.
+REPORT_EXPORTS = {
+    "dashboard:report_csv": csv_body,
+}  # end REPORT_EXPORTS
+
+
 def all_suite_urls():
-    return set(OBJECT_URLS) | set(LIST_URLS) | set(ADMIN_URLS) | ACCOUNT_URLS | SPECIAL_URLS
+    return set(OBJECT_URLS) | set(LIST_URLS) | set(ADMIN_URLS) | ACCOUNT_URLS | SPECIAL_URLS | set(REPORT_EXPORTS)
 
 
 @pytest.fixture(autouse=True)
@@ -281,3 +293,18 @@ def test_seek_on_a_monitor_is_scoped_too(admin_client, client, make_user, world,
     assert client.get(seek(world.karim)).status_code == 404
     r = client.get(seek(world.rahim))
     assert r.status_code == 302 and "segment=" in r.url
+
+
+@pytest.mark.parametrize("name", list(REPORT_EXPORTS))
+def test_report_exports_list_only_scoped_employees(admin_client, make_user, world, company, name):
+    body = REPORT_EXPORTS[name]
+    admin_text = body(admin_client.get(reverse(name)))
+    assert "Rahim" in admin_text and "Karim" in admin_text and "Outsider" not in admin_text
+    manager_text = body(manager_client(make_user, world, company).get(reverse(name)))
+    assert "Rahim" in manager_text and "Karim" not in manager_text and "Outsider" not in manager_text
+
+
+@pytest.mark.parametrize("name", list(REPORT_EXPORTS))
+def test_anonymous_report_exports_go_to_sign_in(client, world, name):
+    r = client.get(reverse(name))
+    assert r.status_code == 302 and r.url.startswith("/app/login?next=")
