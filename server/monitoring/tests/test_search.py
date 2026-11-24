@@ -7,8 +7,9 @@ from django.utils import timezone
 from accounts.models import Role, User
 from capture.models import Screenshot
 from companies.models import Department
+from devices.models import Device
 from monitoring.models import Employee, KeystrokeBlock, ScreenText, Session, WindowsAccount
-from monitoring.search import search
+from monitoring.search import search, web_query
 
 pytestmark = pytest.mark.django_db
 
@@ -116,3 +117,24 @@ def test_search_does_not_load_the_search_vector(agent_session, admin):
     for sql in row_queries:
         selected = sql.split(" FROM ")[0]
         assert '."tsv"' not in selected, selected
+
+
+def test_company_filter_keeps_a_super_admin_in_one_company(agent_session, other_company):
+    root = User.objects.create_user("root@nexity.test", "pw-1234567!", role=Role.SUPER_ADMIN)
+    device = Device.objects.create(company=other_company, hostname="X-PC", os_version="Windows 11", agent_version="0.1.0")
+    account = WindowsAccount.objects.create(company=other_company, sid="S-1-5-21-9-9-9-1001", username="x")
+    other = Session.objects.create(
+        company=other_company, device=device, windows_account=account, client_session_id=uuid.uuid4(),
+        started_at=timezone.now(),
+    )
+    add_text(agent_session, "salary sheet")
+    add_text(other, "salary sheet")
+    assert len(search(root, "salary")) == 2
+    assert [h.session_id for h in search(root, "salary", company_id=agent_session.company_id)] == [agent_session.pk]
+
+
+def test_web_query_uses_websearch_syntax(agent_session):
+    add_keys(agent_session, "salary sheet for march")
+    add_keys(agent_session, "salary of april")
+    rows = KeystrokeBlock.objects.filter(tsv=web_query("salary -april"))
+    assert [row.text for row in rows] == ["salary sheet for march"]
