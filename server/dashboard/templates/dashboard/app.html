@@ -23,6 +23,7 @@
     </nav>
     <div class="account">
       <span class="who">{{ request.user.email }}<br><span class="muted">{{ request.user.get_role_display }}</span></span>
+      <a href="{% url 'dashboard:account_password' %}"{% if nav == "account" %} aria-current="page"{% endif %}>{% translate "Change password" %}</a>
       {% if not request.user.otp_enabled %}
       <a href="{% url 'dashboard:otp_setup' %}">{% translate "Turn on two-factor sign-in" %}</a>
       {% endif %}

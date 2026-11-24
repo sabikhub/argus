@@ -1,0 +1,11 @@
+{% load i18n %}{% autoescape off %}{% translate "Hello," %}
+
+{% if company %}{% blocktranslate with company=company.name %}You have been invited to Argus, the monitoring dashboard for {{ company }}.{% endblocktranslate %}{% else %}{% translate "You have been invited to Argus." %}{% endif %}
+{% if invited_by %}{% blocktranslate with who=invited_by.email %}The invitation is from {{ who }}.{% endblocktranslate %}
+{% endif %}
+{% translate "Set your password here:" %}
+{{ link }}
+
+{% blocktranslate %}The link works once, for {{ days }} days. You sign in with this email address: {{ email }}.{% endblocktranslate %}
+{% translate "If the link has expired, use “Forgot your password?” on the sign-in page." %}
+{% endautoescape %}

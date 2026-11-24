@@ -1,6 +1,7 @@
 from django.urls import path
 
 from dashboard.views import (
+    account,
     alert_rules,
     alerts,
     auth,
@@ -24,6 +25,10 @@ app_name = "dashboard"
 urlpatterns = [
     path("login", auth.login_view, name="login"),
     path("logout", auth.logout_view, name="logout"),
+    path("password/forgot", account.password_forgot, name="password_forgot"),
+    path("password/forgot/sent", account.password_forgot_sent, name="password_forgot_sent"),
+    path("password/reset/<uidb64>/<token>", account.password_reset_confirm, name="password_reset_confirm"),
+    path("account/password", account.password_change, name="account_password"),
     path("2fa/setup", twofactor.otp_setup, name="otp_setup"),
     path("2fa/verify", twofactor.otp_verify, name="otp_verify"),
     path("switch-company", company.switch_company, name="switch_company"),

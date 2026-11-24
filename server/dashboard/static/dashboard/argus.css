@@ -356,3 +356,8 @@ textarea { min-height: 6rem; padding: 0.5rem 0.75rem; resize: vertical; }
 /* Plan 4c. Windows-account mapping: the select and its Save button share a row and wrap on narrow screens. */
 .map-form { display: flex; flex: 1; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 0.5rem; min-width: 0; }
 .map-form select { flex: 1 1 12rem; min-width: 0; }
+
+/* Plan 4c. Links under the sign-in forms (forgot password, back to sign in): full tap targets. */
+.auth-links { margin: 0.75rem 0 0; text-align: center; }
+.auth-links a { display: inline-flex; align-items: center; min-height: var(--tap); }
+.auth-card .messages { margin-top: 0.5rem; }

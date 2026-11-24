@@ -84,6 +84,10 @@ ACCOUNT_URLS = {
     "dashboard:otp_setup",
     "dashboard:otp_verify",
     "dashboard:switch_company",
+    "dashboard:account_password",
+    "dashboard:password_forgot",
+    "dashboard:password_forgot_sent",
+    "dashboard:password_reset_confirm",
 }  # end ACCOUNT_URLS
 # URLs with their own scoping tests: bulk acknowledge is covered by test_alerts_pages.py
 # (test_bulk_acknowledge_touches_only_alerts_in_scope) and by the anonymous test at the end of this file.
@@ -234,7 +238,7 @@ def test_list_pages_show_only_scoped_employees(admin_client, make_user, world, c
     assert "Rahim" in manager_html and "Karim" not in manager_html and "Outsider" not in manager_html
 
 
-ANONYMOUS_PAGES = ["dashboard:switch_company"]  # end ANONYMOUS_PAGES
+ANONYMOUS_PAGES = ["dashboard:switch_company", "dashboard:account_password"]  # end ANONYMOUS_PAGES
 
 
 @pytest.mark.parametrize("name", list(OBJECT_URLS) + LIST_URLS + ANONYMOUS_PAGES)

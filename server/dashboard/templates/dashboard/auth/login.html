@@ -20,4 +20,5 @@
   <input type="hidden" name="next" value="{{ next }}">
   <button class="btn btn-primary btn-block" type="submit">{% translate "Sign in" %}</button>
 </form>
+<p class="auth-links"><a href="{% url 'dashboard:password_forgot' %}">{% translate "Forgot your password?" %}</a></p>
 {% endblock %}

@@ -3,6 +3,11 @@
 <main class="auth">
   <div class="auth-card">
     <div class="brand"><span class="brand-mark" aria-hidden="true">A</span>Argus</div>
+    {% if messages %}
+    <ul class="messages" role="status">
+      {% for message in messages %}<li{% if message.tags %} class="{{ message.tags }}"{% endif %}>{{ message }}</li>{% endfor %}
+    </ul>
+    {% endif %}
     {% block card %}{% endblock %}
   </div>
 </main>
