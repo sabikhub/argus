@@ -6,6 +6,12 @@
 <div class="page-head"><h1>{% translate "Windows accounts" %}</h1></div>
 <p class="muted">{% translate "A Windows account appears when someone first signs in to a monitored PC. Map it to the employee who uses it. Its earlier activity, screenshots, recordings and alerts move with it, and daily summaries are recalculated." %}</p>
 {% if accounts %}
+{% if not use_select %}
+<p class="muted help" id="wa-help">{% translate "Type a name and pick it from the suggestions. Leave the box empty to unmap the account." %}</p>
+<datalist id="wa-employees">
+  {% for e in employees %}<option value="{{ e.name }} #{{ e.pk }}"></option>{% endfor %}
+</datalist>
+{% endif %}
 <table class="table stack">
   <thead>
     <tr>
@@ -26,11 +32,17 @@
         <form class="map-form" method="post" action="{% url 'dashboard:settings_windows_account_map' account.pk %}">
           {% csrf_token %}
           <label class="visually-hidden" for="wa-{{ account.pk }}">{% blocktranslate with name=account %}Employee for {{ name }}{% endblocktranslate %}</label>
+          {% if use_select %}
           <select id="wa-{{ account.pk }}" name="employee">
             <option value="">{% translate "Not mapped" %}</option>
             {% if account.employee and not account.employee.active %}<option value="{{ account.employee.pk }}" selected>{{ account.employee.name }} ({% translate "inactive" %})</option>{% endif %}
             {% for e in employees %}<option value="{{ e.pk }}"{% if e.pk == account.employee_id %} selected{% endif %}>{{ e.name }}</option>{% endfor %}
           </select>
+          {% else %}
+          <input type="text" id="wa-{{ account.pk }}" name="employee" list="wa-employees" aria-describedby="wa-help" autocomplete="off"
+            value="{% if account.employee %}{{ account.employee.name }} #{{ account.employee.pk }}{% endif %}"
+            placeholder="{% translate 'Not mapped' %}">
+          {% endif %}
           <button class="btn" type="submit">{% translate "Save" %}</button>
         </form>
       </td>

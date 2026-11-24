@@ -63,7 +63,7 @@ def test_unmapping(admin_client, world):
 def test_mapping_to_another_companys_employee_is_404(admin_client, world):
     account = add_windows_account(world.company, "newcomer")
     assert admin_client.post(f"{WA}/{account.pk}", {"employee": world.outsider.pk}).status_code == 404
-    assert admin_client.post(f"{WA}/{account.pk}", {"employee": "²"}).status_code == 404
+    assert admin_client.post(f"{WA}/{account.pk}", {"employee": "²"}).status_code == 302  # names nobody
     account.refresh_from_db()
     assert account.employee is None
     assert not AuditLog.objects.filter(action=AuditLog.Action.WINDOWS_ACCOUNT_MAP).exists()
@@ -154,3 +154,52 @@ def test_an_empty_department_is_deleted(admin_client, world):
     assert not Department.objects.filter(pk=empty.pk).exists()
     (row,) = changes()
     assert row.extra == {"section": "departments", "op": "delete", "name": "Empty"}
+
+
+def many_employees(company, n):
+    return Employee.objects.bulk_create([Employee(company=company, name=f"Staff {i:03d}") for i in range(n)])
+
+
+def test_a_small_company_gets_a_select_per_account(admin_client, world):
+    add_windows_account(world.company, "newcomer")
+    html = admin_client.get(WA).content.decode()
+    assert '<select id="wa-' in html and "<datalist" not in html
+
+
+def test_the_page_grows_linearly_with_many_employees(admin_client, world):
+    many_employees(world.company, 120)
+    for i in range(5):
+        add_windows_account(world.company, f"small{i}")
+    small = admin_client.get(WA).content.decode()
+    for i in range(20):
+        add_windows_account(world.company, f"big{i}")
+    big = admin_client.get(WA).content.decode()
+    # The employees are listed once, in one shared datalist, however many accounts there are.
+    assert small.count("<option") == big.count("<option") == 122  # 120 + Rahim + Karim
+    assert big.count("<datalist") == 1 and '<select id="wa-' not in big
+    assert (len(big) - len(small)) / 20 < 2000  # a select per row would add over 120 options per account
+
+
+def test_a_datalist_pick_maps_the_account(admin_client, world):
+    many_employees(world.company, 60)
+    account = add_windows_account(world.company, "newcomer")
+    html = admin_client.get(WA).content.decode()
+    assert f'<option value="Karim #{world.karim.pk}">' in html
+    assert admin_client.post(f"{WA}/{account.pk}", {"employee": f"Karim #{world.karim.pk}"}).status_code == 302
+    account.refresh_from_db()
+    assert account.employee == world.karim
+    mapped = world.rahim.session.windows_account
+    assert f'value="Rahim #{world.rahim.pk}"' in admin_client.get(WA).content.decode()  # the current mapping
+    assert mapped.employee == world.rahim
+
+
+def test_a_typed_unique_name_maps_and_an_unknown_one_changes_nothing(admin_client, world):
+    account = add_windows_account(world.company, "newcomer")
+    assert admin_client.post(f"{WA}/{account.pk}", {"employee": "karim"}).status_code == 302
+    account.refresh_from_db()
+    assert account.employee == world.karim
+    other = add_windows_account(world.company, "another")
+    r = admin_client.post(f"{WA}/{other.pk}", {"employee": "Nobody Here"}, follow=True)
+    assert "Pick an employee from the list" in r.content.decode()
+    other.refresh_from_db()
+    assert other.employee is None

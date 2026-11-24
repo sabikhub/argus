@@ -1,6 +1,7 @@
+import re
+
 from django.contrib import messages
 from django.db.models import BooleanField, Count, ExpressionWrapper, Q
-from django.http import Http404
 from django.shortcuts import redirect, render
 from django.utils.translation import gettext as _
 from django.utils.translation import ngettext
@@ -23,6 +24,11 @@ def _changed(request, target, section, op, **extra):
 
 # Windows accounts
 
+# Up to this many employees, each account row gets its own <select>. Beyond it the page would grow as
+# accounts x employees, so the rows share one <datalist> instead: a text box that suggests "Name #id".
+SELECT_MAX_EMPLOYEES = 50
+_PICKED_ID = re.compile(r"#(\d+)\s*$")
+
 
 @company_admin_only
 @require_GET
@@ -34,20 +40,40 @@ def windows_accounts(request):
         .annotate(mapped=mapped)
         .order_by("mapped", "username", "pk")
     )
-    employees = scoped(Employee.objects.filter(active=True), request).order_by("name")
-    context = {"nav": "settings", "accounts": accounts, "employees": employees}
+    employees = list(scoped(Employee.objects.filter(active=True), request).order_by("name", "pk"))
+    context = {
+        "nav": "settings",
+        "accounts": accounts,
+        "employees": employees,
+        "use_select": len(employees) <= SELECT_MAX_EMPLOYEES,
+    }
     return render(request, "dashboard/settings/windows_accounts.html", context)
 
 
+class _NotPicked(Exception):
+    """Typed text that names no single employee."""
+
+
 def _chosen_employee(request):
-    """The employee picked in the form: None for "not mapped", else one in scope (anything else is a 404)."""
-    value = request.POST.get("employee", "")
+    """The employee picked in the form: None for "not mapped", else one in scope (an id out of scope is a 404).
+
+    The select posts an id. The datalist box posts "Name #id" when a suggestion is picked, or whatever was typed:
+    a name that matches exactly one active employee in scope (ignoring case) is taken; anything else raises
+    _NotPicked.
+    """
+    value = request.POST.get("employee", "").strip()
     if not value:
         return None
-    try:
+    picked = _PICKED_ID.search(value)
+    if value.isascii() and value.isdigit():
         pk = int(value)
-    except ValueError:
-        raise Http404
+    elif picked:
+        pk = int(picked.group(1))
+    else:
+        matches = list(scoped(Employee.objects.filter(active=True, name__iexact=value), request)[:2])
+        if len(matches) != 1:
+            raise _NotPicked
+        return matches[0]
     return get_scoped_or_404(Employee.objects.all(), request, pk=pk)
 
 
@@ -59,7 +85,11 @@ def _who(employee):
 @require_POST
 def windows_account_map(request, pk):
     account = get_scoped_or_404(WindowsAccount.objects.select_related("employee", "company"), request, pk=pk)
-    employee = _chosen_employee(request)
+    try:
+        employee = _chosen_employee(request)
+    except _NotPicked:
+        messages.error(request, _("Pick an employee from the list. Nothing was changed."))
+        return redirect("dashboard:settings_windows_accounts")
     before = account.employee
     if (employee.pk if employee else None) == account.employee_id:
         messages.info(request, _("Nothing changed."))
