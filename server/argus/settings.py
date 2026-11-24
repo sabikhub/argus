@@ -88,3 +88,29 @@ ARGUS_AGENT_CLOCK_SKEW_SECONDS = 300
 ARGUS_MAX_EVENTS_PER_BATCH = 5000
 # Agent batches can be large after an offline backlog; agents must keep each request under this size.
 DATA_UPLOAD_MAX_MEMORY_SIZE = 10 * 1024 * 1024
+
+# Celery / Redis
+REDIS_URL = os.environ.get("REDIS_URL", "redis://redis:6379/0")
+CELERY_BROKER_URL = REDIS_URL
+CELERY_TIMEZONE = "UTC"
+CELERY_TASK_ACKS_LATE = True
+
+CACHES = {"default": {"BACKEND": "django.core.cache.backends.redis.RedisCache", "LOCATION": REDIS_URL}}
+
+# S3-compatible object storage (SeaweedFS in dev/VPS; Spaces/B2 later)
+ARGUS_S3 = {
+    "endpoint_url": os.environ.get("S3_ENDPOINT_URL", "http://s3:8333"),
+    # Host the *agent* uses for presigned URLs; must match what the agent connects to.
+    "public_endpoint_url": os.environ.get("S3_PUBLIC_ENDPOINT_URL", os.environ.get("S3_ENDPOINT_URL", "http://s3:8333")),
+    "access_key": os.environ.get("S3_ACCESS_KEY", ""),
+    "secret_key": os.environ.get("S3_SECRET_KEY", ""),
+    "bucket": os.environ.get("S3_BUCKET", "argus"),
+    "region": os.environ.get("S3_REGION", "us-east-1"),
+}
+ARGUS_UPLOAD_URL_TTL_SECONDS = 600
+ARGUS_UPLOAD_TOKEN_MAX_AGE_SECONDS = 3600
+ARGUS_UPLOAD_MAX_BYTES = {"screenshot": 5 * 1024 * 1024, "video": 200 * 1024 * 1024}
+ARGUS_STORAGE_CAPACITY_BYTES = int(os.environ.get("ARGUS_STORAGE_CAPACITY_BYTES", str(200 * 1024**3)))
+ARGUS_STORAGE_ALERT_RATIO = 0.85
+
+DEFAULT_FROM_EMAIL = os.environ.get("DEFAULT_FROM_EMAIL", "argus@nexityservices.com")
