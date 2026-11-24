@@ -1,0 +1,75 @@
+from collections import Counter
+from datetime import datetime, time, timedelta
+from zoneinfo import ZoneInfo
+
+from django.utils import timezone
+
+from analytics.classify import Classifier
+from analytics.models import DailySummary
+from companies.models import Company
+from monitoring.models import ActivityEvent, Employee
+
+TOP_APPS = 10
+
+
+def day_bounds(day, tz_name):
+    start = datetime.combine(day, time.min, tzinfo=ZoneInfo(tz_name))
+    return start, start + timedelta(days=1)
+
+
+def rollup_employee_day(employee, day):
+    """Recompute one employee's summary for one local calendar day (company time zone). Idempotent."""
+    start, end = day_bounds(day, employee.company.timezone)
+    classifier = Classifier(employee.company_id, employee.department_id)
+    totals = {"productive": 0, "unproductive": 0, "neutral": 0, "idle": 0}
+    apps = Counter()
+    first = last = None
+    events = ActivityEvent.objects.filter(employee=employee, start__lt=end, end__gt=start).only(
+        "start", "end", "app", "domain", "idle"
+    )
+    for e in events.iterator():
+        s, f = max(e.start, start), min(e.end, end)
+        seconds = int((f - s).total_seconds())
+        if seconds <= 0:
+            continue
+        if e.idle:
+            totals["idle"] += seconds
+            continue
+        totals[classifier.classify(e.app, e.domain)] += seconds
+        apps[e.app] += seconds
+        first = s if first is None or s < first else first
+        last = f if last is None or f > last else last
+    summary, _ = DailySummary.objects.update_or_create(
+        employee=employee,
+        date=day,
+        defaults={
+            "company_id": employee.company_id,
+            "productive_s": totals["productive"],
+            "unproductive_s": totals["unproductive"],
+            "neutral_s": totals["neutral"],
+            "idle_s": totals["idle"],
+            "first_activity": first,
+            "last_activity": last,
+            "top_apps": [{"app": a, "seconds": n} for a, n in apps.most_common(TOP_APPS)],
+        },
+    )
+    return summary
+
+
+def rollup_recent(now=None):
+    """Recompute yesterday and today (local time) for every employee with activity. Returns summaries written."""
+    now = now or timezone.now()
+    written = 0
+    for company in Company.objects.all():
+        today = now.astimezone(ZoneInfo(company.timezone)).date()
+        for day in (today - timedelta(days=1), today):
+            start, end = day_bounds(day, company.timezone)
+            employee_ids = (
+                ActivityEvent.objects.filter(company=company, employee__isnull=False, start__lt=end, end__gt=start)
+                .values_list("employee_id", flat=True)
+                .distinct()
+            )
+            for employee in Employee.objects.filter(pk__in=list(employee_ids)).select_related("company"):
+                rollup_employee_day(employee, day)
+                written += 1
+    return written

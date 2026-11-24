@@ -36,3 +36,22 @@ class ProductivityRule(TenantModel):
 
     def __str__(self):
         return f"{self.match_type}:{self.pattern} → {self.category}"
+
+
+class DailySummary(TenantModel):
+    EMPLOYEE_PATH = "employee"
+
+    employee = models.ForeignKey("monitoring.Employee", on_delete=models.CASCADE, related_name="daily_summaries")
+    date = models.DateField()
+    productive_s = models.PositiveIntegerField(default=0)
+    unproductive_s = models.PositiveIntegerField(default=0)
+    neutral_s = models.PositiveIntegerField(default=0)
+    idle_s = models.PositiveIntegerField(default=0)
+    first_activity = models.DateTimeField(null=True, blank=True)
+    last_activity = models.DateTimeField(null=True, blank=True)
+    top_apps = models.JSONField(default=list, blank=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["employee", "date"], name="uniq_summary_per_employee_day")]
+        indexes = [models.Index(fields=["company", "date"], name="summary_company_date")]
