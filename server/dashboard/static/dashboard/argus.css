@@ -331,3 +331,13 @@ textarea { min-height: 6rem; padding: 0.5rem 0.75rem; resize: vertical; }
 @media (max-width: 767.98px) {
   .stack tfoot { display: block; width: 100%; }
 }
+
+/* Plan 4c. Settings: the section list, one-column forms, and warning and error messages. */
+.settings-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 16rem), 1fr)); gap: 0.75rem; margin: 0; padding: 0; list-style: none; }
+.settings-list a { display: grid; gap: 0.25rem; min-height: var(--tap); color: var(--text); text-decoration: none; }
+.settings-list a:hover { border-color: var(--accent); }
+.settings-form { max-width: 40rem; }
+.settings-form h2 { margin-bottom: 0.75rem; }
+.messages li + li { margin-top: 0.5rem; }
+.messages li.warning, .notice.warn { background: color-mix(in srgb, var(--idle) 20%, transparent); }
+.messages li.error { background: color-mix(in srgb, var(--danger) 14%, transparent); color: var(--danger); }

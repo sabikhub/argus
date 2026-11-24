@@ -11,6 +11,8 @@ from dashboard.views import (
     recordings,
     reports,
     search,
+    settings_index,
+    settings_rules,
     twofactor,
 )
 
@@ -38,6 +40,10 @@ urlpatterns = [
     path("reports", reports.reports_page, name="reports"),
     path("reports/export.csv", reports.report_csv, name="report_csv"),
     path("reports/export.pdf", reports.report_pdf, name="report_pdf"),
+    path("settings/", settings_index.settings_home, name="settings"),
+    path("settings/productivity", settings_rules.rule_list, name="settings_rules"),
+    path("settings/productivity/<int:pk>", settings_rules.rule_edit, name="settings_rule_edit"),
+    path("settings/productivity/<int:pk>/delete", settings_rules.rule_delete, name="settings_rule_delete"),
     path("employees/<int:pk>/", employees.employee_timeline, name="employee_timeline"),
     path("employees/<int:pk>/activity", employees.employee_activity, name="employee_activity"),
     path("employees/<int:pk>/screenshots", employees.employee_screenshots, name="employee_screenshots"),

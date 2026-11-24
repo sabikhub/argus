@@ -110,6 +110,14 @@ ADMIN_URLS = {
     "dashboard:alert_rule_edit": ("get", admin_object_url("dashboard:alert_rule_edit", add_rule), 200, True),
     "dashboard:alert_rule_toggle": ("post", admin_object_url("dashboard:alert_rule_toggle", add_rule), 302, True),
     "dashboard:alert_rule_delete": ("post", admin_object_url("dashboard:alert_rule_delete", add_rule), 302, True),
+    "dashboard:settings": ("get", admin_url("dashboard:settings"), 200, False),
+    "dashboard:settings_rules": ("get", admin_url("dashboard:settings_rules"), 200, False),
+    "dashboard:settings_rule_edit": (
+        "get", admin_object_url("dashboard:settings_rule_edit", add_productivity_rule), 200, True,
+    ),
+    "dashboard:settings_rule_delete": (
+        "post", admin_object_url("dashboard:settings_rule_delete", add_productivity_rule), 302, True,
+    ),
 }  # end ADMIN_URLS
 ADMIN_OBJECT_URLS = [name for name, case in ADMIN_URLS.items() if case[3]]
 
