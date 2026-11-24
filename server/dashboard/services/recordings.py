@@ -119,9 +119,12 @@ def event_track(segment, events, classify):
 
 
 def segment_events(employee, segment, events):
-    """The event track for one of the employee's segments. `events` must already be scoped."""
+    """The event track for one of the employee's segments. `events` must already be scoped.
+
+    Only the segment's own Windows session: the same employee may be signed in elsewhere at the same time.
+    """
     rows = (
-        overlapping(events.filter(employee=employee), segment.start, segment.end)
+        overlapping(events.filter(employee=employee, session_id=segment.session_id), segment.start, segment.end)
         .order_by("start")
         .only("start", "end", "app", "title", "domain", "idle")
     )

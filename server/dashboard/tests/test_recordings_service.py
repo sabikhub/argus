@@ -147,3 +147,23 @@ def test_seek_fallback_gives_a_shared_boundary_to_the_later_segment(world):
     segments = VideoSegment.objects.filter(employee=world.rahim)
     assert seek(events, segments, local(PAST, 9, 5)) == (later.pk, 0.0)
     assert seek(events, segments, local(PAST, 9, 10)) == (None, None)
+
+
+@pytest.mark.django_db
+def test_segment_events_only_come_from_the_segments_session(world):
+    import uuid
+
+    from monitoring.models import Session
+
+    video = add_video(world.rahim, local(PAST, 9))
+    add_event(world.rahim, local(PAST, 9, 1), local(PAST, 9, 2), app="excel.exe")
+    other = Session.objects.create(
+        company=world.rahim.company, device=world.rahim.device, windows_account=world.rahim.session.windows_account,
+        client_session_id=uuid.uuid4(), started_at=world.rahim.session.started_at,
+    )
+    ActivityEvent.objects.create(
+        company=world.rahim.company, session=other, employee=world.rahim, event_id=uuid.uuid4(),
+        start=local(PAST, 9, 1), end=local(PAST, 9, 2), app="outlook.exe",
+    )
+    track = segment_events(world.rahim, video, ActivityEvent.objects.all())
+    assert [e["app"] for e in track] == ["excel.exe"]
