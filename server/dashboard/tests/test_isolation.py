@@ -147,6 +147,13 @@ ADMIN_URLS = {
     "dashboard:settings_department_delete": (
         "post", admin_object_url("dashboard:settings_department_delete", add_department), 302, True,
     ),
+    "dashboard:settings_users": ("get", admin_url("dashboard:settings_users"), 200, False),
+    "dashboard:settings_user_invite": ("get", admin_url("dashboard:settings_user_invite"), 200, False),
+    "dashboard:settings_user_edit": ("get", admin_object_url("dashboard:settings_user_edit", make_staff), 200, True),
+    "dashboard:settings_user_active": ("post", admin_object_url("dashboard:settings_user_active", make_staff), 302, True),
+    "dashboard:settings_user_reset_2fa": (
+        "post", admin_object_url("dashboard:settings_user_reset_2fa", make_staff), 302, True,
+    ),
 }  # end ADMIN_URLS
 ADMIN_OBJECT_URLS = [name for name, case in ADMIN_URLS.items() if case[3]]
 

@@ -16,6 +16,7 @@ SECTIONS = [
     ("dashboard:settings_windows_accounts", _("Windows accounts"), _("Which employee each Windows sign-in belongs to.")),
     ("dashboard:settings_employees", _("Employees"), _("Names, departments, managers, and who is active.")),
     ("dashboard:settings_departments", _("Departments"), _("Departments, for rules, reports and managers.")),
+    ("dashboard:settings_users", _("Users and roles"), _("Who can use this dashboard, and what they see.")),
 ]  # end SECTIONS
 
 

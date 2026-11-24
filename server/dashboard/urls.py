@@ -17,6 +17,7 @@ from dashboard.views import (
     settings_index,
     settings_people,
     settings_rules,
+    settings_users,
     twofactor,
 )
 
@@ -67,6 +68,11 @@ urlpatterns = [
     path("settings/departments", settings_people.department_list, name="settings_departments"),
     path("settings/departments/<int:pk>", settings_people.department_edit, name="settings_department_edit"),
     path("settings/departments/<int:pk>/delete", settings_people.department_delete, name="settings_department_delete"),
+    path("settings/users", settings_users.user_list, name="settings_users"),
+    path("settings/users/invite", settings_users.user_invite, name="settings_user_invite"),
+    path("settings/users/<int:pk>", settings_users.user_edit, name="settings_user_edit"),
+    path("settings/users/<int:pk>/active", settings_users.user_active, name="settings_user_active"),
+    path("settings/users/<int:pk>/reset-2fa", settings_users.user_reset_2fa, name="settings_user_reset_2fa"),
     path("employees/<int:pk>/", employees.employee_timeline, name="employee_timeline"),
     path("employees/<int:pk>/activity", employees.employee_activity, name="employee_activity"),
     path("employees/<int:pk>/screenshots", employees.employee_screenshots, name="employee_screenshots"),
