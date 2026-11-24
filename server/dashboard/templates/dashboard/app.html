@@ -18,6 +18,9 @@
     </nav>
     <div class="account">
       <span class="who">{{ request.user.email }}<br><span class="muted">{{ request.user.get_role_display }}</span></span>
+      {% if not request.user.otp_enabled %}
+      <a href="{% url 'dashboard:otp_setup' %}">{% translate "Turn on two-factor sign-in" %}</a>
+      {% endif %}
       {% if request.user.role == "super_admin" %}
       <a href="{% url 'dashboard:switch_company' %}">{% translate "Switch company" %}</a>
       {% endif %}

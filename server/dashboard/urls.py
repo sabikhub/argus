@@ -1,12 +1,14 @@
 from django.urls import path
 
-from dashboard.views import auth, company, overview
+from dashboard.views import auth, company, overview, twofactor
 
 app_name = "dashboard"
 
 urlpatterns = [
     path("login", auth.login_view, name="login"),
     path("logout", auth.logout_view, name="logout"),
+    path("2fa/setup", twofactor.otp_setup, name="otp_setup"),
+    path("2fa/verify", twofactor.otp_verify, name="otp_verify"),
     path("switch-company", company.switch_company, name="switch_company"),
     path("", overview.overview, name="overview"),
 ]
