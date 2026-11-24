@@ -21,7 +21,7 @@ class Classifier:
             target[(r.match_type, r.pattern)] = r.category
 
     def classify(self, app, domain):
-        domain = (domain or "").lower()
+        domain = (domain or "").strip().lower().rstrip(".")
         app = (app or "").lower()
         labels = domain.split(".") if domain else []
         for table in (self._department, self._company):

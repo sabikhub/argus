@@ -1,3 +1,6 @@
+import re
+import uuid
+
 from django.db import models
 
 from companies.tenancy import TenantModel
@@ -7,6 +10,18 @@ class Category(models.TextChoices):
     PRODUCTIVE = "productive", "Productive"
     UNPRODUCTIVE = "unproductive", "Unproductive"
     NEUTRAL = "neutral", "Neutral"
+
+
+def normalize_pattern(match_type, pattern):
+    """Canonical form used for matching. Domains accept what admins paste: URLs, wildcards, FQDN dots."""
+    pattern = (pattern or "").strip().lower()
+    if match_type != ProductivityRule.MatchType.DOMAIN:
+        return pattern
+    pattern = re.sub(r"^https?://", "", pattern)
+    pattern = re.split(r"[/?#]", pattern, maxsplit=1)[0]
+    if pattern.startswith("*."):
+        pattern = pattern[2:]
+    return pattern.lstrip(".").rstrip(".")
 
 
 class ProductivityRule(TenantModel):
@@ -31,7 +46,7 @@ class ProductivityRule(TenantModel):
         ]
 
     def save(self, *args, **kwargs):
-        self.pattern = self.pattern.strip().lower()
+        self.pattern = normalize_pattern(self.match_type, self.pattern)
         super().save(*args, **kwargs)
 
     def __str__(self):
@@ -55,3 +70,20 @@ class DailySummary(TenantModel):
     class Meta:
         constraints = [models.UniqueConstraint(fields=["employee", "date"], name="uniq_summary_per_employee_day")]
         indexes = [models.Index(fields=["company", "date"], name="summary_company_date")]
+
+
+class DirtyDay(TenantModel):
+    """An (employee, company-local date) whose DailySummary must be recomputed by rollup_recent.
+
+    `token` changes every time the day is marked, so the rollup can delete the marker only if nobody
+    re-marked it while the rollup ran (see analytics.dirty and analytics.rollup).
+    """
+
+    EMPLOYEE_PATH = "employee"
+
+    employee = models.ForeignKey("monitoring.Employee", on_delete=models.CASCADE, related_name="+")
+    date = models.DateField()
+    token = models.UUIDField(default=uuid.uuid4)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["employee", "date"], name="uniq_dirty_day")]

@@ -59,3 +59,36 @@ def test_pattern_normalized_and_unique(company):
     assert R.objects.get().pattern == "youtube.com"
     with pytest.raises(IntegrityError):
         rule(company, "domain", "youtube.com", "productive")
+
+
+def test_domain_trailing_dot_ignored(company):
+    rule(company, "domain", "youtube.com", "unproductive")
+    c = Classifier(company.id, None)
+    assert c.classify("chrome.exe", "www.youtube.com.") == "unproductive"
+    assert c.classify("chrome.exe", "YOUTUBE.COM.") == "unproductive"
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        "youtube.com",
+        "  YouTube.COM  ",
+        "https://youtube.com",
+        "http://youtube.com/watch?v=1",
+        "https://YOUTUBE.com/",
+        "*.youtube.com",
+        ".youtube.com",
+        "youtube.com.",
+        "youtube.com..",
+        " https://*.youtube.com./path ",
+    ],
+)
+def test_domain_pattern_normalized(company, raw):
+    rule(company, "domain", raw, "unproductive")
+    assert R.objects.get().pattern == "youtube.com"
+    assert Classifier(company.id, None).classify("chrome.exe", "m.youtube.com") == "unproductive"
+
+
+def test_app_pattern_lowercased_and_stripped(company):
+    rule(company, "app", "  EXCEL.EXE ", "productive")
+    assert R.objects.get().pattern == "excel.exe"

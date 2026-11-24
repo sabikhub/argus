@@ -1,3 +1,4 @@
+import logging
 from collections import Counter
 from datetime import datetime, time, timedelta
 from zoneinfo import ZoneInfo
@@ -5,11 +6,12 @@ from zoneinfo import ZoneInfo
 from django.utils import timezone
 
 from analytics.classify import Classifier
-from analytics.models import DailySummary
+from analytics.models import DailySummary, DirtyDay
 from companies.models import Company
 from monitoring.models import ActivityEvent, Employee
 
 TOP_APPS = 10
+log = logging.getLogger(__name__)
 
 
 def day_bounds(day, tz_name):
@@ -56,8 +58,29 @@ def rollup_employee_day(employee, day):
     return summary
 
 
+def rollup_dirty_days():
+    """Recompute every day marked dirty (backlog uploads, re-mapped accounts). Returns summaries written.
+
+    A marker is deleted only if its token is unchanged: if new data for that day arrived while we
+    were rolling it up, the marker stays and the next run picks it up.
+    """
+    written = 0
+    for dirty in DirtyDay.objects.select_related("employee__company").order_by("pk").iterator():
+        try:
+            rollup_employee_day(dirty.employee, dirty.date)
+        except Exception:
+            log.exception("rollup failed employee=%s date=%s", dirty.employee_id, dirty.date)
+            continue
+        DirtyDay.objects.filter(pk=dirty.pk, token=dirty.token).delete()
+        written += 1
+    return written
+
+
 def rollup_recent(now=None):
-    """Recompute yesterday and today (local time) for every employee with activity. Returns summaries written."""
+    """Recompute yesterday and today (local time) for every employee with activity, then every dirty day.
+
+    Returns the number of summaries written.
+    """
     now = now or timezone.now()
     written = 0
     for company in Company.objects.all():
@@ -72,4 +95,4 @@ def rollup_recent(now=None):
             for employee in Employee.objects.filter(pk__in=list(employee_ids)).select_related("company"):
                 rollup_employee_day(employee, day)
                 written += 1
-    return written
+    return written + rollup_dirty_days()
