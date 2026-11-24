@@ -156,16 +156,18 @@ def test_csv_productivity_table(world):
     q = query()
     header, rows = csv_table(q, report_data(q, *scoped_sets(world), TZ), TZ)
     assert header == [
-        "Employee", "Productive (h)", "Unproductive (h)", "Neutral (h)", "Idle (h)", "Active (h)", "Productivity %",
+        "Employee", "Employee ID", "Productive (h)", "Unproductive (h)", "Neutral (h)", "Idle (h)", "Active (h)",
+        "Productivity %",
     ]
     assert rows == [
-        ["Karim", 0.0, 0.0, 0.0, 0.0, 0.0, ""],
-        ["Rahim", 1.5, 0.0, 0.0, 0.5, 1.5, 100.0],
-        ["Total", 1.5, 0.0, 0.0, 0.5, 1.5, 100.0],
+        ["Karim", world.karim.pk, 0.0, 0.0, 0.0, 0.0, 0.0, ""],
+        ["Rahim", world.rahim.pk, 1.5, 0.0, 0.0, 0.5, 1.5, 100.0],
+        ["Total", None, 1.5, 0.0, 0.0, 0.5, 1.5, 100.0],
     ]
     q = query(group="department")
     header, rows = csv_table(q, report_data(q, *scoped_sets(world), TZ), TZ)
-    assert header[:2] == ["Department", "Employees"] and rows[0][:3] == ["Pharmacy", 1, 1.5]
+    assert header[:3] == ["Department", "Department ID", "Employees"]
+    assert rows[0][:4] == ["Pharmacy", world.pharmacy.pk, 1, 1.5]
 
 
 def test_csv_apps_table(world):
@@ -173,8 +175,11 @@ def test_csv_apps_table(world):
     q = query(kind="apps")
     data = report_data(q, *scoped_sets(world), TZ)
     header, rows = csv_table(q, data, TZ)
-    assert header == ["Employee", "Type", "Name", "Hours"]
-    assert rows == [["Rahim", "Application", "chrome.exe", 0.25], ["Rahim", "Website", "facebook.com", 0.25]]
+    assert header == ["Employee", "Employee ID", "Type", "Name", "Hours"]
+    assert rows == [
+        ["Rahim", world.rahim.pk, "Application", "chrome.exe", 0.25],
+        ["Rahim", world.rahim.pk, "Website", "facebook.com", 0.25],
+    ]
     assert row_count(q, data) == 2
 
 
@@ -185,5 +190,72 @@ def test_csv_attendance_table_uses_local_times(world):
     )
     q = query(kind="attendance")
     header, rows = csv_table(q, report_data(q, *scoped_sets(world), TZ), TZ)
-    assert header == ["Employee", "Department", "Date", "First activity", "Last activity", "Active (h)", "Idle (h)"]
-    assert rows == [["Rahim", "Pharmacy", "2026-11-20", "09:05", "18:30", 2.0, 0.25]]
+    assert header == [
+        "Employee", "Employee ID", "Department", "Date", "First activity", "Last activity", "Active (h)", "Idle (h)",
+    ]
+    assert rows == [["Rahim", world.rahim.pk, "Pharmacy", "2026-11-20", "09:05", "18:30", 2.0, 0.25]]
+
+
+def two_rahims(world):
+    """world.rahim is in Pharmacy; a second Rahim is in Sales and a third has no department."""
+    sales_rahim = make_employee(world.company, "Rahim", world.sales)
+    loose_rahim = make_employee(world.company, "Rahim")
+    return sales_rahim, loose_rahim
+
+
+def test_employees_with_the_same_name_stay_apart_in_productivity(world):
+    sales_rahim, loose_rahim = two_rahims(world)
+    add_summary(world.rahim, DAY, productive_s=3600)
+    add_summary(sales_rahim, DAY, productive_s=1800)
+    q = query()
+    rows = report_data(q, *scoped_sets(world), TZ)["rows"]
+    assert [(r.label, r.group_id, r.productive_s) for r in rows] == [
+        ("Karim", world.karim.pk, 0),
+        ("Rahim (Pharmacy)", world.rahim.pk, 3600),
+        ("Rahim (Sales)", sales_rahim.pk, 1800),
+        (f"Rahim #{loose_rahim.pk}", loose_rahim.pk, 0),
+    ]
+
+
+def test_employees_with_the_same_name_stay_apart_in_apps_and_websites(world):
+    sales_rahim, _ = two_rahims(world)
+    add_event(world.rahim, local(DAY, 10), local(DAY, 10, 15), app="excel.exe", domain="")
+    add_event(sales_rahim, local(DAY, 10), local(DAY, 10, 5), app="excel.exe", domain="")
+    add_event(sales_rahim, local(DAY, 11), local(DAY, 11, 5), app="chrome.exe", domain="daraz.com.bd")
+    q = query(kind="apps")
+    data = report_data(q, *scoped_sets(world), TZ)
+    assert [(r.group, r.group_id, r.label, r.seconds) for r in data["apps"]] == [
+        ("Rahim (Pharmacy)", world.rahim.pk, "excel.exe", 900),
+        ("Rahim (Sales)", sales_rahim.pk, "chrome.exe", 300),
+        ("Rahim (Sales)", sales_rahim.pk, "excel.exe", 300),
+    ]
+    assert [(r.group, r.group_id) for r in data["domains"]] == [("Rahim (Sales)", sales_rahim.pk)]
+    header, rows = csv_table(q, data, TZ)
+    assert header == ["Employee", "Employee ID", "Type", "Name", "Hours"]
+    assert rows[0] == ["Rahim (Pharmacy)", world.rahim.pk, "Application", "excel.exe", 0.25]
+
+
+def test_employees_with_the_same_name_stay_apart_in_attendance(world):
+    sales_rahim, _ = two_rahims(world)
+    for employee in (world.rahim, sales_rahim):
+        add_summary(employee, DAY, productive_s=60, first_activity=local(DAY, 9), last_activity=local(DAY, 10))
+    q = query(kind="attendance")
+    data = report_data(q, *scoped_sets(world), TZ)
+    assert [(r.employee, r.employee_id) for r in data["rows"]] == [
+        ("Rahim (Pharmacy)", world.rahim.pk), ("Rahim (Sales)", sales_rahim.pk),
+    ]
+    header, rows = csv_table(q, data, TZ)
+    assert header[:3] == ["Employee", "Employee ID", "Department"]
+    assert rows[1][:3] == ["Rahim (Sales)", sales_rahim.pk, "Sales"]
+
+
+def test_two_same_named_employees_in_one_department_get_their_ids(world):
+    twin = make_employee(world.company, "Rahim", world.pharmacy)
+    rows = report_data(query(), *scoped_sets(world), TZ)["rows"]
+    assert [r.label for r in rows] == ["Karim", f"Rahim (Pharmacy) #{world.rahim.pk}", f"Rahim (Pharmacy) #{twin.pk}"]
+
+
+def test_a_unique_name_has_no_suffix_even_when_others_are_out_of_scope(world):
+    make_employee(world.outsider.company, "Rahim")
+    rows = report_data(query(), *scoped_sets(world), TZ)["rows"]
+    assert [r.label for r in rows] == ["Karim", "Rahim"]

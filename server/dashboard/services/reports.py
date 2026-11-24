@@ -3,6 +3,7 @@
 Every function takes querysets the caller has already scoped (dashboard.scoping.scoped), so a manager's
 report covers only their departments' employees. Sums run in SQL.
 """
+from collections import Counter
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
@@ -85,6 +86,21 @@ def _no_department(name):
     return name or _("No department")
 
 
+def employee_labels(employees):
+    """{pk: label} for employees in `employees` whose name another employee in it shares.
+
+    The label adds the department, "Rahim (Pharmacy)", or the id when there is none, "Rahim #12". If two
+    same-named employees share a department too, both get the id as well. Employees missing from the result
+    are shown by their name. Built over the viewer's scope, so a name clash the viewer cannot see adds nothing.
+    """
+    employees = employees.order_by()
+    shared = employees.values("name").annotate(n=Count("pk")).filter(n__gt=1).values("name")
+    rows = list(employees.filter(name__in=shared).values_list("pk", "name", "department__name"))
+    labels = {pk: f"{name} ({dept})" if dept else f"{name} #{pk}" for pk, name, dept in rows}
+    seen = Counter(labels.values())
+    return {pk: f"{label} #{pk}" if seen[label] > 1 else label for pk, label in labels.items()}
+
+
 @dataclass(frozen=True)
 class ProductivityRow:
     label: str
@@ -93,6 +109,7 @@ class ProductivityRow:
     unproductive_s: int
     neutral_s: int
     idle_s: int
+    group_id: int | None = None  # the employee's or the department's pk; None for "No department" and the total
 
     @property
     def active_s(self):
@@ -109,9 +126,11 @@ def _reportable(employees, query):
     return employees.filter(Q(active=True) | Exists(has_time))
 
 
-def productivity_rows(employees, query):
+def productivity_rows(employees, query, labels=None):
     """One row per employee (or department), summed from DailySummary in SQL. Every reportable employee has a
-    row, with zeros when nothing was recorded."""
+    row, with zeros when nothing was recorded. `labels` ({employee pk: label}, see employee_labels) tells
+    same-named employees apart."""
+    labels = labels or {}
     in_range = Q(daily_summaries__date__gte=query.start, daily_summaries__date__lte=query.end)
     sums = {f: Coalesce(Sum(f"daily_summaries__{f}", filter=in_range), 0) for f in SUMMARY_FIELDS}
     employees = _reportable(employees, query)
@@ -122,11 +141,15 @@ def productivity_rows(employees, query):
             .order_by(F("department__name").asc(nulls_last=True))
         )
         return [
-            ProductivityRow(_no_department(r["department__name"]), r["n"], *(r[f] for f in SUMMARY_FIELDS))
+            ProductivityRow(
+                _no_department(r["department__name"]), r["n"], *(r[f] for f in SUMMARY_FIELDS), r["department_id"]
+            )
             for r in rows
         ]
     rows = employees.values("pk", "name").annotate(**sums).order_by("name", "pk")
-    return [ProductivityRow(r["name"], 1, *(r[f] for f in SUMMARY_FIELDS)) for r in rows]
+    return [
+        ProductivityRow(labels.get(r["pk"], r["name"]), 1, *(r[f] for f in SUMMARY_FIELDS), r["pk"]) for r in rows
+    ]
 
 
 def total_row(rows):
@@ -137,14 +160,17 @@ def total_row(rows):
 
 @dataclass(frozen=True)
 class UsageRow:
-    group: str  # the employee's or the department's name
+    group: str  # the employee's or the department's name (with a suffix for a shared employee name)
     label: str  # the app or the domain
     seconds: int
+    group_id: int | None = None  # the employee's or the department's pk; None for "No department"
 
 
-def usage_rows(events, field, query, tz_name, limit_per_group=None):
+def usage_rows(events, field, query, tz_name, limit_per_group=None, labels=None):
     """Non-idle seconds per (employee or department, app or domain) over the range, each event clipped to it.
-    Summed in SQL. Groups in name order; within a group, largest first, at most `limit_per_group`."""
+    Summed in SQL. Groups in name order (then id); within a group, largest first, at most `limit_per_group`.
+    `labels` as in productivity_rows."""
+    labels = labels or {}
     if field not in USAGE_FIELDS:
         raise ValueError(f"usage_rows field must be one of {USAGE_FIELDS}, not {field!r}")
     start, end = query.bounds(tz_name)
@@ -163,8 +189,11 @@ def usage_rows(events, field, query, tz_name, limit_per_group=None):
         if seconds <= 0 or (limit_per_group is not None and shown.get(group_id, 0) >= limit_per_group):
             continue
         shown[group_id] = shown.get(group_id, 0) + 1
-        group = r[key_name] if query.group == "employee" else _no_department(r[key_name])
-        out.append(UsageRow(group, r[field], seconds))
+        if query.group == "employee":
+            group = labels.get(group_id, r[key_name])
+        else:
+            group = _no_department(r[key_name])
+        out.append(UsageRow(group, r[field], seconds, group_id))
     return out
 
 
@@ -177,10 +206,13 @@ class AttendanceRow:
     last: datetime
     active_s: int
     idle_s: int
+    employee_id: int | None = None
 
 
-def attendance_rows(summaries, query):
-    """One row per employee per day with activity: first and last activity and active (non-idle) time."""
+def attendance_rows(summaries, query, labels=None):
+    """One row per employee per day with activity: first and last activity and active (non-idle) time.
+    `labels` as in productivity_rows."""
+    labels = labels or {}
     rows = summaries.filter(
         date__gte=query.start, date__lte=query.end, first_activity__isnull=False
     ).select_related("employee__department")
@@ -190,13 +222,14 @@ def attendance_rows(summaries, query):
         rows = rows.order_by("employee__name", "employee_id", "date")
     return [
         AttendanceRow(
-            s.employee.name,
+            labels.get(s.employee_id, s.employee.name),
             s.employee.department.name if s.employee.department_id else "",
             s.date,
             s.first_activity,
             s.last_activity,
             s.productive_s + s.unproductive_s + s.neutral_s,
             s.idle_s,
+            s.employee_id,
         )
         for s in rows
     ]
@@ -204,15 +237,16 @@ def attendance_rows(summaries, query):
 
 def report_data(query, employees, events, summaries, tz_name, limit_per_group=None):
     """What the page, the CSV and the PDF show. All three querysets must already be scoped."""
+    labels = employee_labels(employees) if query.group == "employee" or query.kind == "attendance" else {}
     if query.kind == "productivity":
-        rows = productivity_rows(employees, query)
+        rows = productivity_rows(employees, query, labels)
         return {"rows": rows, "total": total_row(rows)}
     if query.kind == "apps":
         return {
-            "apps": usage_rows(events, "app", query, tz_name, limit_per_group),
-            "domains": usage_rows(events, "domain", query, tz_name, limit_per_group),
+            "apps": usage_rows(events, "app", query, tz_name, limit_per_group, labels),
+            "domains": usage_rows(events, "domain", query, tz_name, limit_per_group, labels),
         }
-    return {"rows": attendance_rows(summaries, query)}
+    return {"rows": attendance_rows(summaries, query, labels)}
 
 
 def row_count(query, data):
@@ -254,28 +288,29 @@ def csv_table(query, data, tz_name):
     """(header, rows) for the CSV export. Durations are hours with two decimals; times are company-local."""
     by_department = query.group == "department"
     group = _("Department") if by_department else _("Employee")
+    group_id = _("Department ID") if by_department else _("Employee ID")
     if query.kind == "productivity":
-        header = [group, _("Employees")] if by_department else [group]
+        header = [group, group_id, _("Employees")] if by_department else [group, group_id]
         header += [
             _("Productive (h)"), _("Unproductive (h)"), _("Neutral (h)"), _("Idle (h)"), _("Active (h)"),
             _("Productivity %"),
         ]
         rows = []
         for r in [*data["rows"], data["total"]]:
-            cells = [r.label, r.employees] if by_department else [r.label]
+            cells = [r.label, r.group_id, r.employees] if by_department else [r.label, r.group_id]
             cells += [hours(r.productive_s), hours(r.unproductive_s), hours(r.neutral_s), hours(r.idle_s), hours(r.active_s)]
             cells.append("" if r.productivity is None else round(r.productivity, 1))
             rows.append(cells)
         return header, rows
     if query.kind == "apps":
-        header = [group, _("Type"), _("Name"), _("Hours")]
-        rows = [[r.group, _("Application"), r.label, hours(r.seconds)] for r in data["apps"]]
-        rows += [[r.group, _("Website"), r.label, hours(r.seconds)] for r in data["domains"]]
+        header = [group, group_id, _("Type"), _("Name"), _("Hours")]
+        rows = [[r.group, r.group_id, _("Application"), r.label, hours(r.seconds)] for r in data["apps"]]
+        rows += [[r.group, r.group_id, _("Website"), r.label, hours(r.seconds)] for r in data["domains"]]
         return header, rows
     tz = ZoneInfo(tz_name)
-    header = [_("Employee"), _("Department"), _("Date"), _("First activity"), _("Last activity"), _("Active (h)"), _("Idle (h)")]
+    header = [_("Employee"), _("Employee ID"), _("Department"), _("Date"), _("First activity"), _("Last activity"), _("Active (h)"), _("Idle (h)")]
     rows = [
-        [r.employee, r.department, r.date.isoformat(), _clock(r.first, tz), _clock(r.last, tz), hours(r.active_s), hours(r.idle_s)]
+        [r.employee, r.employee_id, r.department, r.date.isoformat(), _clock(r.first, tz), _clock(r.last, tz), hours(r.active_s), hours(r.idle_s)]
         for r in data["rows"]
     ]
     return header, rows

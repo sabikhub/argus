@@ -66,8 +66,8 @@ def test_csv_export_has_a_bom_a_header_and_is_audited(admin_client, world, compa
     r = admin_client.get(CSV + f"?from={day:%Y-%m-%d}&to={day:%Y-%m-%d}")
     assert r["Content-Disposition"] == f'attachment; filename="argus-productivity-{day:%Y%m%d}-{day:%Y%m%d}.csv"'
     lines = csv_text(r).splitlines()
-    assert lines[0].startswith("Employee,Productive (h)")
-    assert "Rahim,1.5,0.0,0.0,0.0,1.5,100.0" in lines
+    assert lines[0].startswith("Employee,Employee ID,Productive (h)")
+    assert f"Rahim,{world.rahim.pk},1.5,0.0,0.0,0.0,1.5,100.0" in lines
     row = AuditLog.objects.get(action=AuditLog.Action.REPORT_EXPORT)
     assert row.user == company_admin and row.company == world.company and row.target == "report:productivity"
     assert row.extra == {
@@ -113,3 +113,26 @@ def test_a_long_apps_page_is_cut_across_apps_and_websites(admin_client, world, m
 
 def test_a_short_report_has_no_cut_note(admin_client, world):
     assert "Only the first" not in admin_client.get(PAGE + "?kind=attendance").content.decode()
+
+
+def test_same_named_employees_get_separate_groups_on_the_apps_page(admin_client, world):
+    from dashboard.tests.helpers import make_employee
+
+    sales_rahim = make_employee(world.company, "Rahim", world.sales)
+    day = local_today(world.company) - timedelta(days=1)
+    add_event(world.rahim, local(day, 10), local(day, 10, 15), app="excel.exe", domain="")
+    add_event(sales_rahim, local(day, 11), local(day, 11, 10), app="excel.exe", domain="")
+    html = admin_client.get(PAGE + "?kind=apps").content.decode()
+    assert '<h3 class="group-head">Rahim (Pharmacy)</h3>' in html
+    assert '<h3 class="group-head">Rahim (Sales)</h3>' in html
+
+
+def test_csv_has_the_group_id(admin_client, world):
+    day = local_today(world.company) - timedelta(days=1)
+    add_summary(world.rahim, day, productive_s=5400)
+    import csv
+
+    text = csv_text(admin_client.get(CSV + f"?from={day:%Y-%m-%d}&to={day:%Y-%m-%d}"))
+    header, karim, rahim, total = csv.reader(text.splitlines())
+    assert header[:3] == ["Employee", "Employee ID", "Productive (h)"]
+    assert rahim[:3] == ["Rahim", str(world.rahim.pk), "1.5"] and total[:2] == ["Total", ""]
