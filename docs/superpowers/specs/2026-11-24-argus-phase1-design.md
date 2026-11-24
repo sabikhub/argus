@@ -140,7 +140,7 @@ argus-session (per user session, hidden)  --WebRTC-->  ├─ MinIO (video, scre
 - **Session:** `device`, `windows_account`, `started_at`, `ended_at`
 - **ActivityEvent:**
   - `session`, `employee`, `start`, `end`, `app`, `title`, `url`, `domain`, `idle` (bool)
-  - Partitioned by month on `start`
+  - (monthly partitioning added in Plan 2 together with retention)
   - Index on (`employee`, `start`)
 - **Screenshot:** `session`, `employee`, `taken_at`, `monitor`, `object_key`, `size`, `trigger`
 - **VideoSegment:** `session`, `employee`, `start`, `end`, `monitor`, `object_key`, `size`, `thumb_key`
@@ -164,7 +164,7 @@ argus-session (per user session, hidden)  --WebRTC-->  ├─ MinIO (video, scre
 - A test suite asserts cross-tenant access returns 404.
 
 ### 5.3 API
-**Agent** (auth header `Authorization: Device <device_id>:<HMAC-SHA256(key, method|path|timestamp|body_sha256)>` + `X-Timestamp`, ±5 min skew):
+**Agent** (auth header `Authorization: Device <device_id>:<hex HMAC-SHA256(device_key, METHOD\nPATH\nTIMESTAMP\nhex SHA256(body))>` + `X-Timestamp` unix seconds, ±5 min skew; `device_key = HMAC-SHA256(ARGUS_DEVICE_KEY_SECRET, device_id)`, derived not stored; batches are plain JSON, gzip deferred):
 
 | Endpoint | Purpose |
 |---|---|
@@ -220,7 +220,7 @@ UI language is English; strings are wrapped for i18n so Bangla can be added late
 ## 7. Security
 - TLS everywhere through Caddy and Let's Encrypt. HSTS.
 - MinIO server-side encryption (SSE-S3 with KMS key). The bucket is private, and objects are served only through signed URLs that last 5 min.
-- Device keys are stored hashed. Enrolment tokens expire (7 days default) and can be revoked.
+- Device keys are derived from a server secret (never stored); revocation via Device.revoked. Enrolment tokens expire (7 days default) and can be revoked.
 - 2FA (TOTP) is required for company_admin and super_admin.
 - Login rate limit with `django-axes`. Secure, HttpOnly, SameSite=Lax cookies.
 - Every view of recordings, live view, keystrokes and search is written to the audit log.
