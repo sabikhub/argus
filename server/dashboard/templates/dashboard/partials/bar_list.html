@@ -1,0 +1,14 @@
+{% load i18n l10n argus_tags %}
+{% if rows %}
+<ul class="bar-list">
+  {% for row in rows %}
+  <li>
+    <span class="label" title="{{ row.label }}">{{ row.label }}</span>
+    <span class="num">{{ row.seconds|hm }}</span>
+    <span class="meter" aria-hidden="true"><span style="width: {{ row.share|unlocalize }}%"></span></span>
+  </li>
+  {% endfor %}
+</ul>
+{% else %}
+<p class="empty">{% translate "Nothing recorded yet today." %}</p>
+{% endif %}

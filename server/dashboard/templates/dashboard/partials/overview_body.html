@@ -1,0 +1,70 @@
+{% load i18n argus_tags %}
+<section class="section" aria-labelledby="h-today">
+  <h2 id="h-today">{% translate "Today" %}</h2>
+  <div class="stats">
+    <div class="card stat"><span class="label"><span class="swatch cat-productive" aria-hidden="true"></span>{% translate "Productive" %}</span><span class="value">{{ totals.productive_s|hm }}</span></div>
+    <div class="card stat"><span class="label"><span class="swatch cat-unproductive" aria-hidden="true"></span>{% translate "Unproductive" %}</span><span class="value">{{ totals.unproductive_s|hm }}</span></div>
+    <div class="card stat"><span class="label"><span class="swatch cat-neutral" aria-hidden="true"></span>{% translate "Neutral" %}</span><span class="value">{{ totals.neutral_s|hm }}</span></div>
+    <div class="card stat"><span class="label"><span class="swatch cat-idle" aria-hidden="true"></span>{% translate "Idle" %}</span><span class="value">{{ totals.idle_s|hm }}</span></div>
+  </div>
+</section>
+
+<section class="section" aria-labelledby="h-now">
+  <h2 id="h-now">{% translate "Right now" %}</h2>
+  {% if tiles %}
+  <ul class="tiles">
+    {% for p in tiles %}
+    <li>
+      <a class="card tile" href="{% url 'dashboard:employee_timeline' p.employee.pk %}">
+        <span class="name"><span class="dot dot-{{ p.status }}" aria-hidden="true"></span>{{ p.employee.name }}</span>
+        <span class="muted">{{ p.status_label }}</span>
+        <span class="now" title="{{ p.app }}{% if p.title %} — {{ p.title }}{% endif %}">
+          {% if p.app %}{{ p.app }}{% if p.title %} — {{ p.title }}{% endif %}{% else %}{% translate "No recent activity" %}{% endif %}
+        </span>
+      </a>
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="empty">{% translate "No employees to show." %}</p>
+  {% endif %}
+</section>
+
+<div class="grid grid-2 section">
+  <section class="card" aria-labelledby="h-apps">
+    <h2 id="h-apps">{% translate "Top apps" %}</h2>
+    {% include "dashboard/partials/bar_list.html" with rows=top_apps %}
+  </section>
+  <section class="card" aria-labelledby="h-domains">
+    <h2 id="h-domains">{% translate "Top websites" %}</h2>
+    {% include "dashboard/partials/bar_list.html" with rows=top_domains %}
+  </section>
+</div>
+
+<section class="card section" aria-labelledby="h-alerts">
+  <h2 id="h-alerts">{% translate "Recent alerts" %}</h2>
+  {% if alerts %}
+  <table class="table stack">
+    <thead>
+      <tr>
+        <th scope="col">{% translate "When" %}</th>
+        <th scope="col">{% translate "Alert" %}</th>
+        <th scope="col">{% translate "Employee" %}</th>
+        <th scope="col">{% translate "Severity" %}</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for alert in alerts %}
+      <tr>
+        <td data-label="{% translate 'When' %}">{{ alert.created_at|date:"j M, H:i" }}</td>
+        <td data-label="{% translate 'Alert' %}">{{ alert.get_type_display }}</td>
+        <td data-label="{% translate 'Employee' %}">{{ alert.employee.name|default:"—" }}</td>
+        <td data-label="{% translate 'Severity' %}"><span class="badge sev sev-{{ alert.severity }}"><span class="swatch" aria-hidden="true"></span>{{ alert.get_severity_display }}</span></td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="empty">{% translate "No alerts." %}</p>
+  {% endif %}
+</section>

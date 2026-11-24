@@ -11,6 +11,7 @@ urlpatterns = [
     path("2fa/verify", twofactor.otp_verify, name="otp_verify"),
     path("switch-company", company.switch_company, name="switch_company"),
     path("", overview.overview, name="overview"),
+    path("partials/overview", overview.overview_partial, name="overview_partial"),
     path("employees/<int:pk>/", employees.employee_timeline, name="employee_timeline"),
     path("employees/<int:pk>/activity", employees.employee_activity, name="employee_activity"),
     path("employees/<int:pk>/screenshots", employees.employee_screenshots, name="employee_screenshots"),
