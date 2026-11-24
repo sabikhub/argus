@@ -79,7 +79,7 @@ argus-session (per user session, hidden)  --WebRTC-->  ├─ SeaweedFS (S3 API)
 
 | Module | Implementation | Default |
 |---|---|---|
-| Active window | `GetForegroundWindow`, `GetWindowTextW`, process path via `QueryFullProcessImageNameW` | Poll 1 s, emit on change |
+| Active window | `GetForegroundWindow`, `GetWindowTextW`, process path via `QueryFullProcessImageNameW` | Poll 1 s, emit on change. The agent splits activity events at every batch flush (≤30 s typical) and never sends one longer than 15 min (the server rejects longer ones, `ARGUS_MAX_ACTIVITY_SECONDS = 900`) |
 | Browser URL | UI Automation (`IUIAutomation`) reads the address bar of Chrome, Edge, Firefox | On tab or title change |
 | Idle | `GetLastInputInfo` | Idle threshold 3 min |
 | Input counts | `SetWindowsHookEx` WH_KEYBOARD_LL / WH_MOUSE_LL counts per minute | On |
@@ -141,8 +141,9 @@ argus-session (per user session, hidden)  --WebRTC-->  ├─ SeaweedFS (S3 API)
 - **ActivityEvent:**
   - `session`, `employee`, `start`, `end`, `app`, `title`, `url`, `domain`, `idle` (bool)
   - (no partitioning: unique event_id must stay global; retention uses batched deletes)
-  - Index on (`employee`, `start`)
-- **Screenshot:** `session`, `employee`, `taken_at`, `monitor`, `object_key`, `size`, `trigger`
+  - Index on (`employee`, `start`) and (`company`, `start`)
+  - At most 15 min long (`ARGUS_MAX_ACTIVITY_SECONDS`), so every "overlaps [A, B)" query also bounds `start >= A − 15 min`
+- **Screenshot:** `session`, `employee`, `taken_at`, `monitor`, `object_key`, `size`, `trigger`, `thumb_key` (320 px WebP for the gallery, blank until made)
 - **VideoSegment:** `session`, `employee`, `start`, `end`, `monitor`, `object_key`, `size`, `thumb_key`
 - **ScreenText:**
   - `employee`, `captured_at`, `source` (screenshot / video frame), `ref_id`, `text`
@@ -173,7 +174,7 @@ argus-session (per user session, hidden)  --WebRTC-->  ├─ SeaweedFS (S3 API)
 | Endpoint | Purpose |
 |---|---|
 | `POST /api/agent/enroll` | `{token, hostname, os}` → `{device_id, device_key, config}` |
-| `POST /api/agent/events` | Batch of activity / session / keystroke / ocr / tamper / health events. Idempotent by client `event_id` (UUIDv7). Optional `health` object (≤ 16 KB) stored on the Device |
+| `POST /api/agent/events` | Batch of activity / session / keystroke / ocr / tamper / health events. Idempotent by client `event_id` (UUIDv7). Optional `health` object (≤ 16 KB) stored on the Device. Agent requirement: the agent splits activity events at every batch flush (≤30 s typical) and never sends one longer than 15 min; a longer one rejects the batch (400) |
 | `POST /api/agent/upload-url` | `{kind, start, end, size, sha256}` → presigned PUT (10 min) |
 | `POST /api/agent/upload-done` | Creates the Screenshot/VideoSegment row. Idempotent per capture (session, start time, monitor) |
 | `GET /api/agent/config` | Current config |
@@ -190,6 +191,7 @@ argus-session (per user session, hidden)  --WebRTC-->  ├─ SeaweedFS (S3 API)
 - `rollup_recent` every 10 min: recompute today and yesterday (company-local days) for employees with activity.
 - `retention_purge` nightly: delete expired SeaweedFS (S3 API) objects and rows in batches
 - `make_video_thumbs` on upload-done (ffmpeg grabs the first frame)
+- `make_screenshot_thumb` on upload-done (ffmpeg, 320 px wide WebP at `<key>.thumb.webp`); `sweep_missing_thumbs` hourly re-queues missing video and screenshot thumbnails
 - `evaluate_ingested` queued after each ingest commit (keyword and tamper rules), plus `evaluate_recent` every 10 min as a safety net
 - `check_offline` every 2 min: only while a session is open, by default, one alert per outage
 - `check_unproductive` every 5 min
@@ -205,12 +207,12 @@ argus-session (per user session, hidden)  --WebRTC-->  ├─ SeaweedFS (S3 API)
 ## 6. Dashboard screens
 All screens are mobile-responsive: tables collapse to cards and the sidebar becomes an off-canvas menu.
 
-1. **Overview:** online-now tiles (current app, status), today's productive/idle totals, top apps and domains, recent alerts.
+1. **Overview:** online-now tiles (current app, status), today's productive/idle totals, top apps and domains, recent alerts. Status is online or idle from the newest activity event that ended in the last 5 min, **away** when the device is connected (open session, device online) but no event ended in that time, and offline otherwise. The live part refreshes every 30 s while the tab is visible.
 2. **Employees:** list with department filter, status, hours today, productivity %.
 3. **Employee detail tabs:**
    - Timeline: day bar coloured by category, click to seek video
    - Recordings: MP4 segment player with event track, 1–16× speed, multi-monitor switch
-   - Screenshots: gallery and lightbox
+   - Screenshots: gallery of 320 px thumbnails (`?size=thumb`, falls back to the full image until the thumbnail exists) and a full-size lightbox (`?open=1`, audited, `no-store`)
    - Activity: apps and domains with time
    - Keystrokes: blocks by window, with search
    - Live: WebRTC view, Lock PC and Log off buttons
@@ -232,8 +234,10 @@ UI language is English; strings are wrapped for i18n so Bangla can be added late
 - Device keys are derived from a server secret (never stored); revocation via Device.revoked. Enrolment tokens expire (7 days default) and can be revoked.
 - 2FA (TOTP) is required for company_admin and super_admin.
 - Login rate limit with `django-axes`. Secure, HttpOnly, SameSite=Lax cookies.
-- Every view of recordings, live view, keystrokes, search and screenshots is written to the audit log, as are sign-in, sign-out, 2FA setup, rejected 2FA codes and super-admin company switches.
-- Client IPs (audit and login throttling) come from REMOTE_ADDR; X-Forwarded-For is trusted only from `ARGUS_TRUSTED_PROXIES` (Caddy).
+- Every view of recordings, live view, keystrokes, search and screenshots is written to the audit log, as are sign-in, sign-out, 2FA setup, rejected 2FA codes and super-admin company switches. `login` is written only when sign-in is complete (after the second factor, or after the password for a manager without one); `password_ok` records a password accepted while the second factor is still pending. Each full-size screenshot open is audited; gallery thumbnails are covered by the one audit row per viewed day.
+- Sign-in emails are case-insensitive (stored lower case, unique on `lower(email)`, lockouts keyed on the lower-cased email).
+- Dashboard responses under `/app/` are sent `Cache-Control: no-cache, no-store, must-revalidate, private` (the media redirect sets its own), and htmx's history cache is off.
+- Client IPs (audit and login throttling) come from REMOTE_ADDR; X-Forwarded-For is trusted only from `ARGUS_TRUSTED_PROXIES` (Caddy). The list is parsed at startup; a malformed entry stops the process with `ImproperlyConfigured`.
 - The Django admin requires the same verified second factor as the dashboard (`OTPAdminSite`).
 - Nightly `pg_dump` to off-server object storage (Backblaze B2), using a script the user runs on the VPS.
 

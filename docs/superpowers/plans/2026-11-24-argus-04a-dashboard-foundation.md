@@ -4402,9 +4402,9 @@ Files that change on the server in this plan: `server/requirements.txt`, `server
   - The test fixture marks a session verified by writing `DEVICE_ID_SESSION_KEY = device.persistent_id`, which is exactly what `django_otp.login()` stores. That does not depend on the current TOTP window.
   - `/admin/` is switched to django-otp's `OTPAdminSite`, so super admins cannot skip 2FA through the admin.
   - 2FA verification checks specific devices (6 digits → TOTP, anything else → backup codes). It does not use `match_token`, which django-otp no longer recommends. The session key is rotated after the second factor.
-  - The gallery loads the full screenshot through the audited redirect with `loading="lazy"`, because no thumbnails exist for screenshots. Each image load writes one audit row. The 302 is browser-cacheable for 240 s (less than the 300 s presign TTL), so reopening the same image within 4 minutes is not re-audited.
+  - The gallery loads the full screenshot through the audited redirect with `loading="lazy"`, because no thumbnails exist for screenshots. Each image load writes one audit row. The 302 is browser-cacheable for 240 s (less than the 300 s presign TTL), so reopening the same image within 4 minutes is not re-audited. *(Superseded by Review fixes I5: the gallery now uses thumbnails and `?open=1` is `no-store`.)*
   - `AuditLog.company` and `.user` are SET_NULL rather than CASCADE.
-  - Presence is "online" when the employee has an open Session on a device with `status=online`, `revoked=False`. The current app comes from the newest ActivityEvent whose `end` is within the last 5 minutes. A recent idle event makes the status "idle".
+  - Presence is "online" when the employee has an open Session on a device with `status=online`, `revoked=False`. The current app comes from the newest ActivityEvent whose `end` is within the last 5 minutes. A recent idle event makes the status "idle". *(Review fixes I4 add "away" for connected with no recent event.)*
   - "Hours today" is productive + unproductive + neutral seconds (idle excluded) from DailySummary. DailySummary is refreshed every 10 min by `rollup_recent`, so overview totals and list hours can lag by up to 10 minutes. Timeline and Activity read ActivityEvent directly and are live.
   - Unauthenticated or unverified HTMX requests get `HX-Redirect` instead of a 302, so a sign-in page never lands inside the overview fragment.
   - Only active employees appear on the overview and in the list. A detail page still opens for an inactive employee.
@@ -4412,4 +4412,25 @@ Files that change on the server in this plan: `server/requirements.txt`, `server
 - **Known limits:**
   - Presigned URLs use `S3_PUBLIC_ENDPOINT_URL`, so dashboard browsers must reach the same S3 host as agents. The dev value `http://s3:8333` works only inside Docker. Browsing screenshots from the host needs that variable pointed at a host-reachable address.
   - `SECURE_PROXY_SSL_HEADER` and HSTS belong to the Caddy/deploy plan.
+  - Overview totals and "Hours today" come from DailySummary and can lag live activity by up to 10 minutes (one `rollup_recent` run); this is intended, not a bug.
 - **Out of scope (Plan 4b):** recordings, keystrokes, search page, alerts UI, reports, settings, super-admin console, video. No links to them exist anywhere in 4a.
+
+---
+
+## Review fixes (after Task 12)
+
+Applied on `feat/dashboard-foundation` after the code review. Each fix has a test that failed first.
+
+- **2FA setup (I1):** an unverified session for a user with any confirmed device (backup codes included) is sent to verify; a password alone never enrols a new authenticator.
+- **Pending TOTP secret (I2):** the unconfirmed device's pk lives in the session (`argus_pending_totp`). A session without one deletes the user's other unconfirmed devices and creates a fresh one; only the session's device can be confirmed.
+- **Caching (I3):** `DashboardAccessMiddleware` adds never-cache headers to every `/app/` response that has no Cache-Control of its own (sign-in included; the media redirect keeps its own). `base.html` sets htmx `historyCacheSize: 0`.
+- **Activity bounds (I4):** ingest rejects activity events longer than `ARGUS_MAX_ACTIVITY_SECONDS = 900`. Every overlap query goes through `monitoring.activity.overlapping()`, which adds `start >= A - 900 s`; presence adds the same bound. New index `activity_company_start`. Presence has a fourth status, **away** (connected, no event ended in the last 5 min). The overview poll runs only while the tab is visible.
+- **Screenshot thumbnails (I5):** `Screenshot.thumb_key`; `capture.tasks.make_screenshot_thumb` (local temp file, `-protocol_whitelist file -f webp_pipe`, `-frames:v 1 -vf scale=320:-2 -c:v libwebp`, retries only on transient errors) is queued from upload-done on commit and by `sweep_missing_thumbs`. Thumbs are deleted with the row and known to the orphan sweep. `?size=thumb` serves the thumb (or the full image), unaudited, `private, max-age=240`; `?open=1` is audited and `no-store`.
+- **DST (M1):** `day_bounds()` returns UTC datetimes, and the timeline and rollup clip in UTC, so 23 h and 25 h days measure correctly.
+- **Dates (M2):** `parse_day()` accepts only `[2020-01-01, today]`; anything else is today.
+- **Audit (M3):** `login` only when sign-in is complete; new action `password_ok` for the password step when a second factor is still owed.
+- **Trusted proxies (M4):** parsed once at settings import by `argus.proxies.parse_trusted_proxies()` (bad entry → `ImproperlyConfigured`); one warning per process for X-Forwarded-For from an untrusted private peer.
+- **Emails (M5):** stored lower case, unique on `Lower(email)` (`uniq_user_email_ci`, with a data migration that lower-cases existing rows), `get_by_natural_key` uses `iexact`, the login form lower-cases, and `AXES_USERNAME_CALLABLE` keys lockouts on the lower-cased email.
+- **M7:** not changed; documented under Known limits.
+- **Mobile (M8):** the open menu makes `#main` and the top bar (except the menu button) `inert`; employee-name links in tables are 44 px tap targets; headings wrap with `overflow-wrap: anywhere`.
+
