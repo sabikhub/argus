@@ -1,5 +1,5 @@
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime
 
 from django.utils.translation import gettext_lazy as _
 
@@ -58,11 +58,16 @@ class Timeline:
 
 def build_timeline(events, start, end, classify):
     """Lay events out on the day [start, end). Each event is clipped to the day; `classify(app, domain)`
-    gives the category of non-idle events. Positions use the real day length, so DST days still add up to 100%."""
+    gives the category of non-idle events. Positions use the real day length, so DST days still add up to 100%.
+
+    All arithmetic is in UTC: subtracting two datetimes that share a zone is wall-clock, which gives 24 h for
+    a 23 h or 25 h day.
+    """
+    start, end = start.astimezone(UTC), end.astimezone(UTC)
     span = (end - start).total_seconds()
     segments = []
     for e in events:
-        s, f = max(e.start, start), min(e.end, end)
+        s, f = max(e.start.astimezone(UTC), start), min(e.end.astimezone(UTC), end)
         if f <= s:
             continue
         segments.append(

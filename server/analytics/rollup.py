@@ -1,6 +1,6 @@
 import logging
 from collections import Counter
-from datetime import datetime, time, timedelta
+from datetime import UTC, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
 from django.utils import timezone
@@ -16,8 +16,14 @@ log = logging.getLogger(__name__)
 
 
 def day_bounds(day, tz_name):
+    """[start, end) of a local calendar day, as UTC datetimes.
+
+    Adding a day to the local midnight is wall-clock arithmetic (the next local midnight, which is what we
+    want). Subtracting two datetimes that share a tzinfo is wall-clock too, so a 23 h or 25 h DST day would
+    measure 24 h. Returning UTC makes every later subtraction and clip real time.
+    """
     start = datetime.combine(day, time.min, tzinfo=ZoneInfo(tz_name))
-    return start, start + timedelta(days=1)
+    return start.astimezone(UTC), (start + timedelta(days=1)).astimezone(UTC)
 
 
 def rollup_employee_day(employee, day):
@@ -31,7 +37,7 @@ def rollup_employee_day(employee, day):
         "start", "end", "app", "domain", "idle"
     )
     for e in events.iterator():
-        s, f = max(e.start, start), min(e.end, end)
+        s, f = max(e.start, start).astimezone(UTC), min(e.end, end).astimezone(UTC)
         seconds = int((f - s).total_seconds())
         if seconds <= 0:
             continue
