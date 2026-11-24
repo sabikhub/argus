@@ -2,6 +2,8 @@ import os
 from datetime import timedelta
 from pathlib import Path
 
+from argus.proxies import parse_trusted_proxies
+
 BASE_DIR = Path(__file__).resolve().parent.parent
 
 SECRET_KEY = os.environ["DJANGO_SECRET_KEY"]
@@ -196,7 +198,8 @@ STORAGES = {
 
 # Proxies (IPs or CIDRs, comma-separated) whose X-Forwarded-For is trusted: Caddy's address in production.
 # Empty means X-Forwarded-For is never trusted and REMOTE_ADDR is the client.
-ARGUS_TRUSTED_PROXIES = [p.strip() for p in os.environ.get("ARGUS_TRUSTED_PROXIES", "").split(",") if p.strip()]
+# Parsed here, once: a malformed entry stops startup with ImproperlyConfigured.
+ARGUS_TRUSTED_PROXIES = parse_trusted_proxies(os.environ.get("ARGUS_TRUSTED_PROXIES", ""))
 AXES_CLIENT_IP_CALLABLE = "audit.ip.client_ip"
 
 LOGIN_URL = "dashboard:login"
