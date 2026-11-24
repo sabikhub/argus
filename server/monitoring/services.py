@@ -2,9 +2,10 @@ from urllib.parse import urlsplit
 
 from django.db import transaction
 
+from capture.models import Screenshot, VideoSegment
 from monitoring.models import ActivityEvent, KeystrokeBlock, ScreenText, Session, WindowsAccount
 
-CAPTURED_MODELS = (ActivityEvent, KeystrokeBlock, ScreenText)
+CAPTURED_MODELS = (ActivityEvent, KeystrokeBlock, ScreenText, Screenshot, VideoSegment)
 
 
 class SessionConflict(Exception):
