@@ -1,9 +1,14 @@
 import logging
+import smtplib
+from datetime import timedelta
 
 from celery import shared_task
+from django.conf import settings
 from django.db import OperationalError
+from django.utils import timezone
 
-from alerts import engine
+from alerts import engine, notify
+from alerts.models import Alert
 
 log = logging.getLogger(__name__)
 
@@ -25,10 +30,35 @@ def evaluate_recent():
     return engine.evaluate_recent()
 
 
-@shared_task(name="alerts.tasks.send_alert_notifications")
-def send_alert_notifications(alert_id):
-    """Placeholder until Task 7 adds email; kept so engine.create_alert can enqueue it."""
-    return alert_id
+UNSENT_MIN_AGE = timedelta(minutes=5)
+UNSENT_MAX_AGE = timedelta(hours=24)
+
+
+@shared_task(bind=True, name="alerts.tasks.send_alert_notifications", max_retries=3)
+def send_alert_notifications(self, alert_id):
+    try:
+        return notify.send_alert_email(alert_id)
+    except (smtplib.SMTPException, OSError) as exc:
+        raise self.retry(exc=exc, countdown=60 * 2**self.request.retries)
+
+
+@shared_task(name="alerts.tasks.sweep_unsent_notifications")
+def sweep_unsent_notifications():
+    """Send alerts whose email was never queued or ran out of task retries. Returns emails sent."""
+    now = timezone.now()
+    pending = Alert.objects.filter(
+        notified_at__isnull=True,
+        notify_attempts__lt=settings.ARGUS_ALERT_EMAIL_MAX_ATTEMPTS,
+        created_at__lt=now - UNSENT_MIN_AGE,
+        created_at__gte=now - UNSENT_MAX_AGE,
+    ).order_by("created_at").values_list("pk", flat=True)
+    sent = 0
+    for pk in list(pending[:500]):
+        try:
+            sent += notify.send_alert_email(pk)
+        except Exception:
+            log.exception("alert email failed alert=%s", pk)
+    return sent
 
 
 @shared_task(name="alerts.tasks.check_offline")

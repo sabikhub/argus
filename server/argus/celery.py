@@ -20,4 +20,5 @@ app.conf.beat_schedule = {
     "check-offline": {"task": "alerts.tasks.check_offline", "schedule": 120.0},
     "check-unproductive": {"task": "alerts.tasks.check_unproductive", "schedule": 300.0},
     "evaluate-recent": {"task": "alerts.tasks.evaluate_recent", "schedule": 600.0},
+    "sweep-unsent-alert-emails": {"task": "alerts.tasks.sweep_unsent_notifications", "schedule": 600.0},
 }
