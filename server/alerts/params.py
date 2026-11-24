@@ -46,7 +46,7 @@ def _kinds(params):
 
 
 SCHEMAS = {
-    "device_offline": lambda p: {"minutes": _int(p, "minutes", 10, 2, 1440), "only_open_session": _bool(p, "only_open_session", True)},
+    "device_offline": lambda p: {"minutes": _int(p, "minutes", 10, 5, 1440), "only_open_session": _bool(p, "only_open_session", True)},
     "tamper": lambda p: {"kinds": _kinds(p)},
     "unproductive_over": lambda p: {"minutes": _int(p, "minutes", 60, 5, 1440)},
     "keyword_screen": lambda p: {"keywords": _keywords(p)},

@@ -19,6 +19,7 @@ def test_defaults_filled_in():
     "rule_type,params",
     [
         (T.DEVICE_OFFLINE, {"minutes": 1}),
+        (T.DEVICE_OFFLINE, {"minutes": 4}),  # below ARGUS_DEVICE_OFFLINE_SECONDS
         (T.DEVICE_OFFLINE, {"minutes": "10"}),
         (T.DEVICE_OFFLINE, {"minutes": True}),
         (T.UNPRODUCTIVE_OVER, {"minutes": 2000}),
@@ -59,3 +60,8 @@ def test_alert_dedupe_key_unique_per_company(company, other_company):
     Alert.objects.create(company=other_company, type=T.TAMPER, severity="high", dedupe_key="k")
     with pytest.raises(IntegrityError):
         Alert.objects.create(company=company, type=T.TAMPER, severity="high", dedupe_key="k")
+
+
+def test_offline_minutes_minimum_matches_offline_threshold(settings):
+    assert normalize_params(T.DEVICE_OFFLINE, {"minutes": 5})["minutes"] == 5
+    assert settings.ARGUS_DEVICE_OFFLINE_SECONDS == 5 * 60
