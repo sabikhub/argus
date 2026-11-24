@@ -4,7 +4,7 @@
 use chrono::{DateTime, Duration, Utc};
 use uuid::Uuid;
 
-use crate::protocol::ActivityEvent;
+use crate::protocol::{clip_chars, ActivityEvent, MAX_APP_CHARS, MAX_TITLE_CHARS, MAX_URL_CHARS};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WindowInfo {
@@ -76,12 +76,14 @@ impl ActivityTracker {
     }
 
     fn start_span(obs: &Observation) -> ActivitySpan {
+        // Clip user text to the server field maxima at construction, so a single
+        // over-long title/app/url can never 400 (and then poison) the queue.
         ActivitySpan {
             start: obs.at,
             end: obs.at,
-            app: obs.window.app.clone(),
-            title: obs.window.title.clone(),
-            url: obs.window.url.clone(),
+            app: clip_chars(&obs.window.app, MAX_APP_CHARS),
+            title: clip_chars(&obs.window.title, MAX_TITLE_CHARS),
+            url: clip_chars(&obs.window.url, MAX_URL_CHARS),
             idle: obs.idle,
         }
     }
@@ -285,6 +287,25 @@ mod tests {
                 "negative-length span: {s:?}"
             );
         }
+    }
+
+    #[test]
+    fn over_long_window_fields_are_clipped_to_server_maxima() {
+        let mut t = ActivityTracker::new(900);
+        let obs = Observation {
+            at: dt(0),
+            window: WindowInfo {
+                app: "a".repeat(400),
+                title: "t".repeat(5000),
+                url: "u".repeat(5000),
+            },
+            idle: false,
+        };
+        t.observe(obs);
+        let span = t.flush().pop().unwrap();
+        assert_eq!(span.app.chars().count(), MAX_APP_CHARS);
+        assert_eq!(span.title.chars().count(), MAX_TITLE_CHARS);
+        assert_eq!(span.url.chars().count(), MAX_URL_CHARS);
     }
 
     #[test]

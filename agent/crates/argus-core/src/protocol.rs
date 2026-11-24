@@ -10,6 +10,32 @@ use uuid::Uuid;
 
 use crate::config::AgentConfig;
 
+// ---- server field maxima (server/monitoring/serializers.py) -------------
+// DRF `CharField(max_length=N)` counts characters, so these are char counts and
+// clipping must be on a char boundary. An over-long field otherwise 400s the
+// whole batch and, un-dead-lettered, blocks the queue forever.
+
+/// `app` CharField max_length (activity, keystrokes).
+pub const MAX_APP_CHARS: usize = 256;
+/// `title` CharField max_length (activity, keystrokes).
+pub const MAX_TITLE_CHARS: usize = 1024;
+/// `url` CharField max_length (activity, keystrokes).
+pub const MAX_URL_CHARS: usize = 2048;
+/// Keystroke block `text` CharField max_length.
+pub const MAX_KEYSTROKE_TEXT_CHARS: usize = 20000;
+/// Screen-text `text` CharField max_length.
+pub const MAX_SCREEN_TEXT_CHARS: usize = 50000;
+
+/// Truncate `s` to at most `max` characters, on a char boundary (never mid
+/// UTF-8 scalar). Builders of user-text events (the activity tracker here, and
+/// Plan 6's keystroke/screen_text builders) must clip through this.
+pub fn clip_chars(s: &str, max: usize) -> String {
+    match s.char_indices().nth(max) {
+        Some((byte_idx, _)) => s[..byte_idx].to_string(),
+        None => s.to_string(),
+    }
+}
+
 // ---- enroll -------------------------------------------------------------
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
@@ -209,6 +235,19 @@ mod tests {
 
     fn dt(s: &str) -> DateTime<Utc> {
         s.parse().expect("valid rfc3339")
+    }
+
+    #[test]
+    fn clip_chars_truncates_on_char_boundary() {
+        // No-op when within the cap.
+        assert_eq!(clip_chars("hello", 10), "hello");
+        // Counts characters, not bytes, and never splits a multibyte scalar.
+        let s = "é".repeat(5); // each 'é' is 2 bytes
+        let clipped = clip_chars(&s, 3);
+        assert_eq!(clipped.chars().count(), 3);
+        assert_eq!(clipped, "ééé");
+        // Exactly at the cap is unchanged.
+        assert_eq!(clip_chars("abcd", 4), "abcd");
     }
 
     #[test]
