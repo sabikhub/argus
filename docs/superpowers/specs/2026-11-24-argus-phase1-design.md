@@ -148,12 +148,13 @@ argus-session (per user session, hidden)  --WebRTC-->  ├─ SeaweedFS (S3 API)
   - `employee`, `captured_at`, `source` (screenshot / video frame), `ref_id`, `text`
   - `tsv` (tsvector, `simple` config so Bangla and English both tokenise), GIN index
 - **KeystrokeBlock:** `employee`, `start`, `end`, `app`, `title`, `url`, `text`, `tsv`, GIN index
+- **TamperEvent:** `employee`, `at`, `kind` (service_stop_attempt / helper_killed / uninstall_attempt / clock_changed / capture_blocked / config_tampered / other), `details`. Sent by the agent as event type "tamper".
 - **ProductivityRule:** `company`, `department` (nullable), `match_type` (app / domain), `pattern`, `category` (productive / unproductive / neutral)
 - **DailySummary:** `employee`, `date`, `productive_s`, `unproductive_s`, `neutral_s`, `idle_s`, `first_activity`, `last_activity`, `top_apps` (JSON)
 - **AlertRule:**
   - `company`, `type` ∈ {device_offline, tamper, unproductive_over, keyword_screen, keyword_keys}
   - `params` (JSON), `severity`, `notify_emails`, `active`
-- **Alert:** `company`, `rule`, `employee`, `device`, `created_at`, `details`, `evidence_screenshot`, `acknowledged_by`
+- **Alert:** `company`, `rule`, `employee`, `device`, `created_at`, `details`, `evidence_screenshot`, `acknowledged_by`, `occurred_at`, `dedupe_key` (unique per company: re-evaluation never duplicates), `notified_at`, `notify_attempts`
 - **AuditLog:** `company`, `user`, `action`, `target`, `ip`, `at`
 
 **Tenant isolation:**
@@ -169,7 +170,7 @@ argus-session (per user session, hidden)  --WebRTC-->  ├─ SeaweedFS (S3 API)
 | Endpoint | Purpose |
 |---|---|
 | `POST /api/agent/enroll` | `{token, hostname, os}` → `{device_id, device_key, config}` |
-| `POST /api/agent/events` | Batch of activity / session / keystroke / ocr / health. Idempotent by client `event_id` (UUIDv7) |
+| `POST /api/agent/events` | Batch of activity / session / keystroke / ocr / tamper / health events. Idempotent by client `event_id` (UUIDv7). Optional `health` object (≤ 16 KB) stored on the Device |
 | `POST /api/agent/upload-url` | `{kind, start, end, size, sha256}` → presigned PUT (10 min) |
 | `POST /api/agent/upload-done` | Creates the Screenshot/VideoSegment row. Idempotent per capture (session, start time, monitor) |
 | `GET /api/agent/config` | Current config |
@@ -186,7 +187,10 @@ argus-session (per user session, hidden)  --WebRTC-->  ├─ SeaweedFS (S3 API)
 - `rollup_recent` every 10 min: recompute today and yesterday (company-local days) for employees with activity.
 - `retention_purge` nightly: delete expired SeaweedFS (S3 API) objects and rows in batches
 - `make_video_thumbs` on upload-done (ffmpeg grabs the first frame)
-- `evaluate_alerts` on ingest (keyword rules), plus `check_offline` every 2 min
+- `evaluate_ingested` queued after each ingest commit (keyword and tamper rules), plus `evaluate_recent` every 10 min as a safety net
+- `check_offline` every 2 min: only while a session is open, by default, one alert per outage
+- `check_unproductive` every 5 min
+- `sweep_unsent_notifications` every 10 min
 - `storage_watch` hourly: alert super-admin when the disk is over 85%
 
 ### 5.5 Storage estimate (10 employees, always-on)

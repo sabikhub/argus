@@ -229,3 +229,18 @@ def test_activity_only_batch_queues_nothing(agent, django_capture_on_commit_call
         with django_capture_on_commit_callbacks(execute=True):
             assert agent.post(URL, batch).status_code == 200
     delay.assert_not_called()
+
+
+def test_mapping_reattributes_tamper_events(agent_session, company):
+    from django.utils import timezone
+
+    from monitoring.models import Employee, TamperEvent
+    from monitoring.services import map_windows_account
+
+    ev = TamperEvent.objects.create(
+        company=company, session=agent_session, event_id=uuid.uuid4(), at=timezone.now(), kind="other"
+    )
+    rahim = Employee.objects.create(company=company, name="Rahim")
+    map_windows_account(agent_session.windows_account, rahim)
+    ev.refresh_from_db()
+    assert ev.employee == rahim

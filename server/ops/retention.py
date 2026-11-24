@@ -3,9 +3,10 @@ from zoneinfo import ZoneInfo
 
 from django.utils import timezone
 
+from alerts.models import Alert
 from analytics.models import DailySummary
 from capture.models import Screenshot, VideoSegment
-from monitoring.models import ActivityEvent, KeystrokeBlock, ScreenText, Session
+from monitoring.models import ActivityEvent, KeystrokeBlock, ScreenText, Session, TamperEvent
 
 BATCH = 1000
 
@@ -39,5 +40,7 @@ def purge_company(company, now=None):
         "keystrokes": _purge_rows(KeystrokeBlock.objects.filter(**c, end__lt=data_cutoff)),
         "screen_text": _purge_rows(ScreenText.objects.filter(**c, captured_at__lt=data_cutoff)),
         "daily_summaries": _purge_rows(DailySummary.objects.filter(**c, date__lt=local_data_cutoff)),
+        "tamper": _purge_rows(TamperEvent.objects.filter(**c, at__lt=data_cutoff)),
+        "alerts": _purge_rows(Alert.objects.filter(**c, created_at__lt=data_cutoff)),
         "sessions": _purge_rows(Session.objects.filter(**c, ended_at__lt=data_cutoff)),
     }
