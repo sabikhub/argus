@@ -225,25 +225,32 @@ impl Queue {
         desc: &MediaDescriptor,
     ) -> Result<Vec<MediaDescriptor>, CoreError> {
         let mut dropped = Vec::new();
+        // Read the pending set and its byte total once, then drive eviction from
+        // this in-memory view (sorted by seq ascending = oldest first), instead
+        // of re-reading the whole dir on every loop iteration (was O(k·n)).
+        let mut entries = self.media_entries()?;
+        let mut total: u64 = entries.iter().map(|(_, m)| m.size).sum();
+
         // Drop videos (oldest first), then screenshots (oldest first), until it fits.
         for pass in [MediaKind::Video, MediaKind::Screenshot] {
-            while self.media_bytes()? + desc.size > self.cap_bytes {
-                let victim = self
-                    .media_entries()?
-                    .into_iter()
-                    .filter(|(_, m)| m.kind == pass)
-                    .min_by_key(|(s, _)| *s);
-                match victim {
-                    Some((seq, m)) => {
+            let mut from = 0usize;
+            while total + desc.size > self.cap_bytes {
+                match entries[from..].iter().position(|(_, m)| m.kind == pass) {
+                    Some(offset) => {
+                        let idx = from + offset;
+                        let (seq, m) = entries.remove(idx);
                         remove_if_exists(&m.file_path)?;
                         remove_if_exists(&self.media_dir.join(seq_name(seq)))?;
+                        total -= m.size;
                         dropped.push(m);
+                        // Entries before idx are all the other kind; keep scanning from here.
+                        from = idx;
                     }
                     None => break,
                 }
             }
         }
-        if self.media_bytes()? + desc.size > self.cap_bytes {
+        if total + desc.size > self.cap_bytes {
             // Still does not fit (single file larger than cap): refuse to store it.
             dropped.push(desc.clone());
             return Ok(dropped);
@@ -442,6 +449,39 @@ mod tests {
         assert!(pending
             .iter()
             .any(|m| m.kind == MediaKind::Screenshot && m.size == 400));
+    }
+
+    #[test]
+    fn push_media_evicts_multiple_oldest_videos_in_order_in_one_call() {
+        // Guards the drop order and cap after the single-read refactor: one push
+        // that needs several evictions drops the oldest videos first, in order.
+        let files = tempfile::tempdir().unwrap();
+        let qdir = tempfile::tempdir().unwrap();
+        let mut q = Queue::open(qdir.path(), 1000).unwrap();
+        q.push_media(&media(files.path(), MediaKind::Video, 300, "v1"))
+            .unwrap();
+        q.push_media(&media(files.path(), MediaKind::Video, 300, "v2"))
+            .unwrap();
+        q.push_media(&media(files.path(), MediaKind::Screenshot, 300, "s1"))
+            .unwrap();
+        // 900 used; a 700 video needs >=600 freed -> drop v1 then v2 (not s1).
+        let dropped = q
+            .push_media(&media(files.path(), MediaKind::Video, 700, "v3"))
+            .unwrap();
+        assert_eq!(
+            dropped.iter().map(|m| m.size).collect::<Vec<_>>(),
+            vec![300, 300],
+            "oldest videos dropped first, in order"
+        );
+        assert!(dropped.iter().all(|m| m.kind == MediaKind::Video));
+        assert_eq!(q.media_bytes().unwrap(), 1000); // s1 (300) + v3 (700)
+        let kinds: Vec<_> = q
+            .media_pending()
+            .unwrap()
+            .into_iter()
+            .map(|(_, m)| m.kind)
+            .collect();
+        assert!(kinds.contains(&MediaKind::Screenshot), "screenshot kept");
     }
 
     #[test]
