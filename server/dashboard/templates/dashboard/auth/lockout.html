@@ -1,0 +1,13 @@
+{% extends "dashboard/auth/base_auth.html" %}
+{% load i18n argus_tags %}
+{% block title %}{% translate "Too many attempts" %} · Argus{% endblock %}
+{% block card %}
+<h1>{% translate "Too many attempts" %}</h1>
+<p role="alert">
+  {% blocktranslate trimmed with limit=failure_limit minutes=cooloff_timedelta|minutes %}
+    Sign-in for this account from your network is paused for {{ minutes }} minutes after {{ limit }} failed attempts.
+  {% endblocktranslate %}
+</p>
+<p class="muted">{% translate "Wait and try again, or ask your administrator for help." %}</p>
+<a class="btn btn-block" href="{% url 'dashboard:login' %}">{% translate "Back to sign in" %}</a>
+{% endblock %}

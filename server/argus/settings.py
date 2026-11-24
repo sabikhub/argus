@@ -44,6 +44,7 @@ MIDDLEWARE = [
     "django_otp.middleware.OTPMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
+    "dashboard.middleware.DashboardAccessMiddleware",
     # AxesMiddleware must stay last (django-axes docs).
     "axes.middleware.AxesMiddleware",
 ]
@@ -193,3 +194,9 @@ STORAGES = {
 # Empty means X-Forwarded-For is never trusted and REMOTE_ADDR is the client.
 ARGUS_TRUSTED_PROXIES = [p.strip() for p in os.environ.get("ARGUS_TRUSTED_PROXIES", "").split(",") if p.strip()]
 AXES_CLIENT_IP_CALLABLE = "audit.ip.client_ip"
+
+LOGIN_URL = "dashboard:login"
+LOGIN_REDIRECT_URL = "dashboard:overview"
+AXES_LOCKOUT_TEMPLATE = "dashboard/auth/lockout.html"
+# The login form posts the email in a field named "username"; axes defaults to User.USERNAME_FIELD ("email") and would record no username.
+AXES_USERNAME_FORM_FIELD = "username"
