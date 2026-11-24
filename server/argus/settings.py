@@ -14,6 +14,7 @@ INSTALLED_APPS = [
     "django.contrib.sessions",
     "django.contrib.messages",
     "django.contrib.staticfiles",
+    "django.contrib.postgres",
     "rest_framework",
     "companies",
     "accounts",
@@ -22,6 +23,7 @@ INSTALLED_APPS = [
     "capture",
     "analytics",
     "ops",
+    "alerts",
 ]
 
 MIDDLEWARE = [
@@ -123,3 +125,20 @@ ARGUS_STORAGE_CAPACITY_BYTES = int(os.environ.get("ARGUS_STORAGE_CAPACITY_BYTES"
 ARGUS_STORAGE_ALERT_RATIO = 0.85
 
 DEFAULT_FROM_EMAIL = os.environ.get("DEFAULT_FROM_EMAIL", "argus@nexityservices.com")
+EMAIL_BACKEND = os.environ.get("EMAIL_BACKEND", "django.core.mail.backends.smtp.EmailBackend")
+EMAIL_HOST = os.environ.get("EMAIL_HOST", "localhost")
+EMAIL_PORT = int(os.environ.get("EMAIL_PORT", "587"))
+EMAIL_HOST_USER = os.environ.get("EMAIL_HOST_USER", "")
+EMAIL_HOST_PASSWORD = os.environ.get("EMAIL_HOST_PASSWORD", "")
+EMAIL_USE_TLS = os.environ.get("EMAIL_USE_TLS", "1") == "1"
+EMAIL_TIMEOUT = 20
+
+# Used to build links in emails.
+ARGUS_PUBLIC_BASE_URL = os.environ.get("ARGUS_PUBLIC_BASE_URL", "https://argus.nexityservices.com").rstrip("/")
+# The unsent-email sweep retries an alert until this many attempts, and only for 24 h after it was created.
+ARGUS_ALERT_EMAIL_MAX_ATTEMPTS = 10
+
+# A device that has made no authenticated request for this long is shown offline.
+ARGUS_DEVICE_OFFLINE_SECONDS = 300
+# Offline alerts only for devices seen within this window, so long-retired PCs do not alert.
+ARGUS_OFFLINE_LOOKBACK_HOURS = 24

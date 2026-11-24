@@ -1,5 +1,10 @@
+import json
+
 from django.conf import settings
 from rest_framework import serializers
+
+from capture.serializers import check_agent_time
+from monitoring.models import TamperEvent
 
 
 class SessionInSerializer(serializers.Serializer):
@@ -51,10 +56,37 @@ class ScreenTextInSerializer(serializers.Serializer):
     text = serializers.CharField(max_length=50000, trim_whitespace=False)
 
 
+MAX_TAMPER_DETAILS_BYTES = 4096
+MAX_HEALTH_BYTES = 16384
+
+
+def _json_size(value):
+    return len(json.dumps(value, separators=(",", ":"), ensure_ascii=False).encode())
+
+
+class TamperInSerializer(serializers.Serializer):
+    event_id = serializers.UUIDField()
+    at = serializers.DateTimeField()
+    kind = serializers.ChoiceField(choices=TamperEvent.Kind.choices)
+    details = serializers.DictField(required=False, default=dict)
+
+    def validate_details(self, value):
+        if _json_size(value) > MAX_TAMPER_DETAILS_BYTES:
+            raise serializers.ValidationError("details too large.")
+        return value
+
+    def validate(self, attrs):
+        # Tamper rows are purged by received_at, but a wild `at` would still skew the alert's occurred_at,
+        # its dedupe bucket and the timeline, so hold it to the same window as media uploads.
+        check_agent_time(attrs["at"], "at")
+        return attrs
+
+
 EVENT_SERIALIZERS = {
     "activity": ActivityInSerializer,
     "keystrokes": KeystrokesInSerializer,
     "screen_text": ScreenTextInSerializer,
+    "tamper": TamperInSerializer,
 }
 
 
@@ -63,6 +95,13 @@ class BatchSerializer(serializers.Serializer):
     events = serializers.ListField(
         child=serializers.DictField(), allow_empty=True, max_length=settings.ARGUS_MAX_EVENTS_PER_BATCH
     )
+
+    health = serializers.DictField(required=False)
+
+    def validate_health(self, value):
+        if _json_size(value) > MAX_HEALTH_BYTES:
+            raise serializers.ValidationError("health too large.")
+        return value
 
     def validate_events(self, items):
         validated, errors = [], {}

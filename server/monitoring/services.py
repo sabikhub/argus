@@ -7,9 +7,10 @@ from django.db.models.functions import TruncDate
 
 from analytics.dirty import mark_dates, mark_dirty
 from capture.models import Screenshot, VideoSegment
-from monitoring.models import ActivityEvent, KeystrokeBlock, ScreenText, Session, WindowsAccount
+from devices.models import Device
+from monitoring.models import ActivityEvent, KeystrokeBlock, ScreenText, Session, TamperEvent, WindowsAccount
 
-CAPTURED_MODELS = (ActivityEvent, KeystrokeBlock, ScreenText, Screenshot, VideoSegment)
+CAPTURED_MODELS = (ActivityEvent, KeystrokeBlock, ScreenText, TamperEvent, Screenshot, VideoSegment)
 
 
 class SessionConflict(Exception):
@@ -29,6 +30,9 @@ def map_windows_account(windows_account, employee):
         windows_account.save(update_fields=["employee"])
         for model in CAPTURED_MODELS:
             model.objects.filter(session__windows_account=windows_account).update(employee=employee)
+        from alerts.models import Alert  # local import: alerts imports monitoring
+
+        Alert.objects.filter(session__windows_account=windows_account).update(employee=employee)
 
         new_employee_id = employee.pk if employee is not None else None
         if old_employee_id != new_employee_id:
@@ -57,7 +61,7 @@ def domain_of(url: str) -> str:
         return ""
 
 
-def ingest_batch(device, session_data, events):
+def ingest_batch(device, session_data, events, health=None):
     """Store one validated agent batch. Duplicate event_ids are ignored, so retries are safe."""
     company_id = device.company_id
     with transaction.atomic():
@@ -86,14 +90,16 @@ def ingest_batch(device, session_data, events):
             session.save(update_fields=["ended_at"])
 
         common = {"company_id": company_id, "session": session, "employee_id": wa.employee_id}
-        rows = {"activity": [], "keystrokes": [], "screen_text": []}
+        rows = {"activity": [], "keystrokes": [], "screen_text": [], "tamper": []}
         for kind, data in events:
             if kind == "activity":
                 rows[kind].append(ActivityEvent(**common, **data, domain=domain_of(data["url"])))
             elif kind == "keystrokes":
                 rows[kind].append(KeystrokeBlock(**common, **data))
-            else:
+            elif kind == "screen_text":
                 rows[kind].append(ScreenText(**common, **data))
+            else:  # "tamper"
+                rows[kind].append(TamperEvent(**common, **data))
 
         ActivityEvent.objects.bulk_create(rows["activity"], ignore_conflicts=True)
         if wa.employee_id and rows["activity"]:
@@ -101,5 +107,22 @@ def ingest_batch(device, session_data, events):
             mark_dirty(wa.employee_id, device.company, [(e.start, e.end) for e in rows["activity"]])
         KeystrokeBlock.objects.bulk_create(rows["keystrokes"], ignore_conflicts=True)
         ScreenText.objects.bulk_create(rows["screen_text"], ignore_conflicts=True)
+        TamperEvent.objects.bulk_create(rows["tamper"], ignore_conflicts=True)
+        if health is not None:
+            Device.objects.filter(pk=device.pk).update(health=health)
+
+        # Keyword and tamper alerts. Re-sent event_ids are re-evaluated harmlessly (alerts are deduped);
+        # if this enqueue fails, alerts.tasks.evaluate_recent picks the rows up.
+        to_evaluate = {
+            kind: [str(r.event_id) for r in rows[kind]] for kind in ("keystrokes", "screen_text", "tamper")
+        }
+        if any(to_evaluate.values()):
+            transaction.on_commit(lambda: _queue_evaluation(to_evaluate), robust=True)
 
     return {kind: len(items) for kind, items in rows.items()}
+
+
+def _queue_evaluation(event_ids_by_kind):
+    from alerts.tasks import evaluate_ingested
+
+    evaluate_ingested.delay(event_ids_by_kind)
