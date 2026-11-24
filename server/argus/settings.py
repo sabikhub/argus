@@ -86,3 +86,5 @@ REST_FRAMEWORK = {
 ARGUS_DEVICE_KEY_SECRET = os.environ["ARGUS_DEVICE_KEY_SECRET"]
 ARGUS_AGENT_CLOCK_SKEW_SECONDS = 300
 ARGUS_MAX_EVENTS_PER_BATCH = 5000
+# Agent batches can be large after an offline backlog; agents must keep each request under this size.
+DATA_UPLOAD_MAX_MEMORY_SIZE = 10 * 1024 * 1024

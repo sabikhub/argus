@@ -70,3 +70,21 @@ def test_tampered_body_rejected(device):
         HTTP_X_TIMESTAMP=ts,
     )
     assert r.status_code == 401
+
+
+def test_non_ascii_signature_is_401_not_500(device):
+    r = APIClient().get(URL, HTTP_AUTHORIZATION=f"Device {device.pk}:\xe9\xe9", HTTP_X_TIMESTAMP=str(int(time.time())))
+    assert r.status_code == 401
+
+
+def test_unknown_and_bad_signature_give_same_message(device, company):
+    ghost = Device(id=uuid.uuid4(), company=company, hostname="ghost", os_version="x", agent_version="x")
+    a = SignedAgentClient(ghost).get(URL)
+    b = SignedAgentClient(device, key="0" * 64).get(URL)
+    assert a.data["detail"] == b.data["detail"]
+
+
+def test_oversized_body_returns_413(agent, settings):
+    settings.DATA_UPLOAD_MAX_MEMORY_SIZE = 1000
+    r = agent.post("/api/agent/events", {"pad": "x" * 2000})
+    assert r.status_code == 413

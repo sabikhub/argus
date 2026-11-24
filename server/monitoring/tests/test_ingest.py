@@ -130,3 +130,42 @@ def test_same_sid_in_other_company_stays_separate(agent, company, other_company)
     agent.post(URL, make_batch())
     assert WindowsAccount.objects.filter(sid=SID).count() == 2
     assert ActivityEvent.objects.get().company == company
+
+
+def test_domain_of_malformed_url_returns_blank():
+    assert domain_of("http://[oops") == ""
+    assert domain_of("[abc/x") == ""
+
+
+def test_malformed_url_does_not_block_batch(agent):
+    batch = make_batch()
+    batch["events"][0]["url"] = "http://[oops"
+    r = agent.post(URL, batch)
+    assert r.status_code == 200, r.data
+    assert ActivityEvent.objects.get().domain == ""
+
+
+def test_non_string_event_type_rejected_cleanly(agent):
+    batch = make_batch()
+    batch["events"].append({"type": [], "event_id": str(uuid.uuid4())})
+    assert agent.post(URL, batch).status_code == 400
+
+
+def test_session_end_before_start_rejected(agent):
+    assert agent.post(URL, make_batch(ended_at="2026-11-24T02:00:00Z", events=[])).status_code == 400
+
+
+def test_session_reused_by_other_windows_account_rejected(agent):
+    sid = uuid.uuid4()
+    assert agent.post(URL, make_batch(session_id=sid)).status_code == 200
+    other = make_batch(session_id=sid)
+    other["session"]["sid"] = "S-1-5-21-9-9-9-2002"
+    r = agent.post(URL, other)
+    assert r.status_code == 409
+    assert ActivityEvent.objects.count() == 1
+
+
+def test_closed_session_has_exact_end_time(agent):
+    sid = uuid.uuid4()
+    agent.post(URL, make_batch(session_id=sid, ended_at="2026-11-24T11:00:00Z", events=[]))
+    assert Session.objects.get().ended_at.isoformat() == "2026-11-24T11:00:00+00:00"

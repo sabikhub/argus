@@ -5,8 +5,10 @@ from rest_framework.decorators import api_view, authentication_classes, permissi
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
+from devices.auth import DeviceAuthentication, IsDevice
 from devices.config import build_agent_config
 from devices.crypto import derive_device_key, sha256_hex
+from companies.models import Company
 from devices.models import Device, EnrollmentToken
 
 
@@ -27,13 +29,13 @@ def enroll(request):
     with transaction.atomic():
         token = (
             EnrollmentToken.objects.select_for_update()
-            .select_related("company")
             .filter(token_hash=sha256_hex(data["token"]))
             .first()
         )
         if token is None or not token.is_usable():
             return Response({"detail": "Invalid or expired enrollment token."}, status=status.HTTP_403_FORBIDDEN)
-        company = token.company
+        # Lock the company row so parallel enrolments on *different* tokens cannot exceed the seat limit.
+        company = Company.objects.select_for_update().get(pk=token.company_id)
         active_devices = Device.objects.filter(company=company, revoked=False).count()
         if active_devices >= company.seat_limit:
             return Response({"detail": "Seat limit reached for this company."}, status=status.HTTP_403_FORBIDDEN)
@@ -53,8 +55,6 @@ def enroll(request):
         status=status.HTTP_201_CREATED,
     )
 
-
-from devices.auth import DeviceAuthentication, IsDevice
 
 
 @api_view(["GET"])

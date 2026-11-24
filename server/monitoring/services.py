@@ -7,6 +7,10 @@ from monitoring.models import ActivityEvent, KeystrokeBlock, ScreenText, Session
 CAPTURED_MODELS = (ActivityEvent, KeystrokeBlock, ScreenText)
 
 
+class SessionConflict(Exception):
+    """The agent reused a client_session_id for a different Windows account."""
+
+
 def map_windows_account(windows_account, employee):
     """Link a Windows account to an employee (or unlink with None) and re-attribute all its captured rows."""
     if employee is not None and employee.company_id != windows_account.company_id:
@@ -21,8 +25,11 @@ def map_windows_account(windows_account, employee):
 def domain_of(url: str) -> str:
     if not url:
         return ""
-    parsed = urlsplit(url if "://" in url else f"http://{url}")
-    return (parsed.hostname or "").lower()
+    try:
+        parsed = urlsplit(url if "://" in url else f"http://{url}")
+        return (parsed.hostname or "").lower()
+    except ValueError:  # e.g. unbalanced IPv6 brackets typed into the address bar
+        return ""
 
 
 def ingest_batch(device, session_data, events):
@@ -37,12 +44,17 @@ def ingest_batch(device, session_data, events):
         if not created and (wa.username, wa.domain) != (session_data["username"], session_data["domain"]):
             wa.username, wa.domain = session_data["username"], session_data["domain"]
             wa.save(update_fields=["username", "domain"])
+        # Lock the account so a concurrent map_windows_account() cannot slip between reading
+        # employee_id and inserting rows (it would leave these rows unattributed).
+        wa = WindowsAccount.objects.select_for_update().get(pk=wa.pk)
 
         session, _ = Session.objects.get_or_create(
             device=device,
             client_session_id=session_data["client_session_id"],
             defaults={"company_id": company_id, "windows_account": wa, "started_at": session_data["started_at"]},
         )
+        if session.windows_account_id != wa.pk:
+            raise SessionConflict(str(session_data["client_session_id"]))
         ended_at = session_data.get("ended_at")
         if ended_at and session.ended_at != ended_at:
             session.ended_at = ended_at

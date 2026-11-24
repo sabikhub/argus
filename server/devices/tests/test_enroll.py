@@ -68,3 +68,9 @@ def test_enroll_validates_payload(company):
     r = APIClient().post(URL, data, format="json")
     assert r.status_code == 400
     assert "hostname" in r.data
+
+
+def test_enroll_rejects_used_up_token(company):
+    _, raw = EnrollmentToken.issue(company, max_uses=1)
+    assert APIClient().post(URL, payload(raw), format="json").status_code == 201
+    assert APIClient().post(URL, payload(raw, hostname="PC-02"), format="json").status_code == 403

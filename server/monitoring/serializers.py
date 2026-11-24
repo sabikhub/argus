@@ -10,6 +10,11 @@ class SessionInSerializer(serializers.Serializer):
     started_at = serializers.DateTimeField()
     ended_at = serializers.DateTimeField(required=False, allow_null=True)
 
+    def validate(self, attrs):
+        if attrs.get("ended_at") and attrs["ended_at"] < attrs["started_at"]:
+            raise serializers.ValidationError({"ended_at": "ended_at must not be before started_at."})
+        return attrs
+
 
 class _TimeRangeMixin:
     def validate(self, attrs):
@@ -62,7 +67,8 @@ class BatchSerializer(serializers.Serializer):
     def validate_events(self, items):
         validated, errors = [], {}
         for index, item in enumerate(items):
-            serializer_cls = EVENT_SERIALIZERS.get(item.get("type"))
+            kind = item.get("type")
+            serializer_cls = EVENT_SERIALIZERS.get(kind) if isinstance(kind, str) else None
             if serializer_cls is None:
                 errors[index] = {"type": ["Unknown event type."]}
                 continue
