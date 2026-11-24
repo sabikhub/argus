@@ -97,5 +97,6 @@ def alert_ack(request, pk):
         audit(request, AuditLog.Action.ALERT_ACK, target=f"alert:{alert.pk}")
     if request.headers.get("HX-Request"):
         alert = alerts.select_related("acknowledged_by").get(pk=alert.pk)
-        return render(request, "dashboard/alerts/_ack.html", {"alert": alert})
+        # oob: the sidebar's open-alert count comes along as an out-of-band swap.
+        return render(request, "dashboard/alerts/_ack.html", {"alert": alert, "oob": True})
     return redirect("dashboard:alert_detail", pk=alert.pk)

@@ -157,7 +157,8 @@ def test_sidebar_counts_open_alerts_in_scope(admin_client, client, manager, comp
 
 def test_sidebar_has_alerts_without_a_count_when_nothing_is_open(admin_client, world):
     html = admin_client.get("/app/").content.decode()
-    assert '<a href="/app/alerts">Alerts</a>' in html and 'class="count"' not in html
+    assert '<a href="/app/alerts">Alerts<span id="nav-open-alerts" class="count-slot"></span></a>' in html
+    assert 'class="count"' not in html
 
 
 def test_overview_alerts_link_to_their_detail(admin_client, world):
@@ -194,3 +195,38 @@ def test_bulk_acknowledge_ignores_ids_that_are_not_positive_integers(admin_clien
     r = admin_client.post("/app/alerts/ack", {"ids": [bad, alert.pk]})
     assert r.status_code == 302
     assert Alert.objects.get(pk=alert.pk).acknowledged_at is not None
+
+
+BADGE = '<span class="count">{}<span class="visually-hidden"> unacknowledged</span></span>'
+
+
+def test_htmx_acknowledge_also_refreshes_the_sidebar_count(admin_client, world):
+    first, _ = add_alert(world.rahim), add_alert(world.rahim)
+    html = admin_client.post(f"/app/alerts/{first.pk}/ack", HTTP_HX_REQUEST="true").content.decode()
+    assert f'<span id="nav-open-alerts" class="count-slot" hx-swap-oob="true"> {BADGE.format(1)}</span>' in html
+    last = Alert.objects.filter(acknowledged_at__isnull=True).get()
+    html = admin_client.post(f"/app/alerts/{last.pk}/ack", HTTP_HX_REQUEST="true").content.decode()
+    assert '<span id="nav-open-alerts" class="count-slot" hx-swap-oob="true"></span>' in html
+
+
+def test_the_detail_page_has_the_count_slot_without_an_out_of_band_swap(admin_client, world):
+    html = admin_client.get(f"/app/alerts/{add_alert(world.rahim).pk}").content.decode()
+    assert f'<span id="nav-open-alerts" class="count-slot"> {BADGE.format(1)}</span>' in html
+    assert "hx-swap-oob" not in html
+
+
+def test_bulk_acknowledge_lands_on_a_page_with_the_new_count(admin_client, world):
+    a, _, _ = add_alert(world.rahim), add_alert(world.rahim), add_alert(world.rahim)
+    r = admin_client.post("/app/alerts/ack", {"ids": [a.pk]}, follow=True)
+    assert BADGE.format(2) in r.content.decode()
+
+
+def test_open_alerts_have_a_partial_index_by_company():
+    from django.db import connection
+
+    with connection.cursor() as cursor:
+        constraints = connection.introspection.get_constraints(cursor, Alert._meta.db_table)
+    assert constraints["alert_open_by_company"]["columns"] == ["company_id"]
+    with connection.cursor() as cursor:
+        cursor.execute("SELECT indexdef FROM pg_indexes WHERE indexname = 'alert_open_by_company'")
+        assert "WHERE (acknowledged_at IS NULL)" in cursor.fetchone()[0]

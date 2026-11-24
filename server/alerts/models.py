@@ -86,4 +86,8 @@ class Alert(TenantModel):
         indexes = [
             models.Index(fields=["company", "-created_at"], name="alert_company_recent"),
             models.Index(fields=["notified_at", "created_at"], name="alert_unsent"),
+            # The sidebar's open-alert count, on every dashboard page.
+            models.Index(
+                fields=["company"], condition=models.Q(acknowledged_at__isnull=True), name="alert_open_by_company"
+            ),
         ]
