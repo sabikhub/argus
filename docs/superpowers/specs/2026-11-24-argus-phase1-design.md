@@ -120,7 +120,7 @@ argus-session (per user session, hidden)  --WebRTC-->  ├─ SeaweedFS (S3 API)
 - `live`: WebRTC signalling consumer
 - `audit`: AuditLog middleware and helpers
 - `dashboard`: views, templates, HTMX partials
-- `superadmin`: Nexity console
+- `superadmin`: Nexity console (built inside the `dashboard` app under `/app/superadmin/`, super admins only, no company needed)
 
 ### 5.2 Data model (key fields)
 - **Company:**
@@ -177,7 +177,7 @@ argus-session (per user session, hidden)  --WebRTC-->  ├─ SeaweedFS (S3 API)
 | `POST /api/agent/events` | Batch of activity / session / keystroke / ocr / tamper / health events. Idempotent by client `event_id` (UUIDv7). Optional `health` object (≤ 16 KB) stored on the Device. Agent requirement: the agent splits activity events at every batch flush (≤30 s typical) and never sends one longer than 15 min; a longer one rejects the batch (400) |
 | `POST /api/agent/upload-url` | `{kind, start, end, size, sha256}` → presigned PUT (10 min) |
 | `POST /api/agent/upload-done` | Creates the Screenshot/VideoSegment row. Idempotent per capture (session, start time, monitor) |
-| `GET /api/agent/config` | Current config |
+| `GET /api/agent/config` | Current config: the defaults with the company's `capture_config` changes on top, plus `stealth`, `timezone` and `uninstall_password_hash` (Django `pbkdf2_sha256$<iterations>$<salt>$<hash>`, blank when unset) so the agent can check an uninstall password offline |
 | `WS /ws/agent` | Heartbeat, config push, commands, WebRTC signalling |
 
 `S3_PUBLIC_ENDPOINT_URL` must be reachable by agents, and any reverse proxy in front of the S3 gateway must preserve the Host header and path, because presigned SigV4 signatures cover them.
@@ -217,14 +217,21 @@ All screens are mobile-responsive: tables collapse to cards and the sidebar beco
    - Keystrokes: blocks grouped into consecutive runs of the same window (app + title + url), with the Search page's query syntax; text shown escaped and wrapped; one audit row per view (date, query)
    - Live: WebRTC view, Lock PC and Log off buttons
 4. **Search:** full-text across ScreenText and KeystrokeBlock in the current company, filtered by kind, employee and company-local dates. The newest 50 hits; each shows a thumbnail, the snippet with escaped highlights and a jump-to-video link. One audit row per search.
-5. **Reports:** productivity, apps/web and attendance (first/last activity), by employee, department and range. CSV and PDF export (WeasyPrint).
+5. **Reports:** productivity (from DailySummary), apps & websites (ActivityEvent time clipped to the range, summed in SQL) and attendance (first/last activity, active time per day), grouped by employee or department, over a company-local range of up to 92 days (default the last 7). CSV export streamed as UTF-8 with a BOM, every text cell protected against formula injection; PDF export with WeasyPrint (A4 landscape, Noto Sans and Noto Sans Bengali, no external fetches). Each export writes a `report_export` audit row. Admins and managers, scoped as everywhere else.
 6. **Alerts:** list (filters, 50 per page, bulk acknowledge), detail (evidence screenshot, recording at the moment, acknowledge) and a rules editor for company admins (fields per rule type from `alerts/params.py`). The sidebar shows the number of open alerts in the viewer's scope.
-7. **Settings:**
-   - Productivity rules, privacy list, capture intervals, retention, stealth flag, uninstall password
-   - Devices (revoke) and installer download (new token per download)
-   - Windows-account → employee mapping
-   - Users and roles, audit log
-8. **Super-admin:** companies, seats, agent versions and staged rollout, server health.
+7. **Settings** (company admins, and super admins working in a company; a manager gets a 404):
+   - Productivity rules, company-wide or per department. A change marks every (employee, day) with a summary in the last 31 local days dirty, so `rollup_recent` recalculates them within 10 minutes; older days keep their old classification.
+   - Capture & privacy: screenshot interval 60–3600 s, idle threshold 60–1800 s, video on/off, 1–5 fps, width 640–1920, OCR, keystrokes, private apps and URL patterns (one per line, at most 100), stealth. Only keys that differ from `DEFAULT_CAPTURE_CONFIG` are stored; the page shows the effective config.
+   - Retention: video 7–90 days, everything else 30–730, video never longer than the rest. Shortening deletes data at the next nightly purge, and the page says so.
+   - Uninstall password: at least 10 characters, entered twice, common passwords refused, stored as a PBKDF2 hash and never shown. Every PC holds the hash, so the password must be strong.
+   - PCs: hostname, Windows version, agent version, status, last seen, a short health summary; revoke and restore (restore needs a free seat).
+   - Enrolment tokens: 1–30 days, 1–200 uses, the raw token shown once with a copy button; list with uses, expiry and state; revoke.
+   - Windows-account → employee mapping (unmapped first) through `map_windows_account`.
+   - Employees (name, department, manager, active; switching off Active stands in for deleting) and departments (a department with employees cannot be deleted).
+   - Users and roles: invite by email link (valid 3 days), company admin or manager with departments, deactivate and reactivate, reset 2FA (removes TOTP and backup-code devices). Nobody demotes, deactivates or resets their own account, and the last active company admin cannot be demoted or deactivated.
+   - Audit log: filters (action, user, dates), 50 per page, audited CSV export.
+   - Installer download is Plan 8.
+8. **Super-admin** (`/app/superadmin/`, super admins only, works with no company chosen): companies (name, time zone from zoneinfo with Asia/Dhaka as default, plan, seat limit, stealth) with seats used (devices not revoked), the first company admin by invite, and server health (media storage and ratio, database size, row counts with planner estimates for big tables, last rollup, PCs online, alert emails unsent after 10 minutes). Agent versions and staged rollout are Plan 7.
 
 UI language is English; strings are wrapped for i18n so Bangla can be added later.
 
@@ -236,6 +243,9 @@ UI language is English; strings are wrapped for i18n so Bangla can be added late
 - Login rate limit with `django-axes`. Secure, HttpOnly, SameSite=Lax cookies.
 - Every view of recordings, live view, keystrokes, search and screenshots is written to the audit log, as are sign-in, sign-out, 2FA setup, rejected 2FA codes and super-admin company switches. `login` is written only when sign-in is complete (after the second factor, or after the password for a manager without one); `password_ok` records a password accepted while the second factor is still pending. Each full-size screenshot open is audited; gallery thumbnails are covered by the one audit row per viewed day.
 - Audit actions for the data screens: `video_view` (each playback; one row per viewer and segment per minute, because browsers can fetch one video URL more than once), `keystrokes_view` (each page view, with date and query), `search` (query, filters, result count), `alert_ack` (one row per alert acknowledged), `alert_rule_change` (create, update, toggle, delete, with the new values).
+- Audit actions for the admin screens: `report_export` (reports and the audit log, with format, filters and row count), `settings_change` (with a `section`: productivity_rules, capture, retention, uninstall_password, employees, departments; before and after values, never the uninstall password), `user_invite`, `user_change`, `otp_reset`, `device_revoke`, `token_issue` and `token_revoke` (never the raw token), `windows_account_map` (before and after employee), `password_change`, `password_reset_request`, `password_set`, `company_change`.
+- Passwords: invitations and "forgot your password?" use Django's `PasswordResetTokenGenerator` (valid 3 days, once, links built from `ARGUS_PUBLIC_BASE_URL`). The forgot form is limited to 5 requests per hour per IP and 5 per hour per email (django-axes does not cover it) and answers the same way whether or not the email exists.
+- The uninstall password hash reaches every PC so it can be checked offline. An attacker with admin rights on a PC can try passwords against it offline; PBKDF2 makes each guess slow, so the dashboard requires 10+ characters and refuses common passwords.
 - Sign-in emails are case-insensitive (stored lower case, unique on `lower(email)`, lockouts keyed on the lower-cased email).
 - Dashboard responses under `/app/` are sent `Cache-Control: no-cache, no-store, must-revalidate, private` (the media redirect sets its own), and htmx's history cache is off.
 - Client IPs (audit and login throttling) come from REMOTE_ADDR; X-Forwarded-For is trusted only from `ARGUS_TRUSTED_PROXIES` (Caddy). The list is parsed at startup; a malformed entry stops the process with `ImproperlyConfigured`.
