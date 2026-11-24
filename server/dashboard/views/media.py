@@ -52,6 +52,7 @@ def video(request, pk):
     seg = get_scoped_or_404(VideoSegment.objects.all(), request, pk=pk)
     target = f"video:{seg.pk}"
     recent = AuditLog.objects.filter(
+        company=request.company,
         user=request.user,
         action=AuditLog.Action.VIDEO_VIEW,
         target=target,

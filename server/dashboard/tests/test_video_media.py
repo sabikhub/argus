@@ -85,3 +85,13 @@ def test_video_media_is_get_only(admin_client, world, presign):
     seg = add_video(world.rahim, local(PAST, 9))
     assert admin_client.post(f"/app/media/video/{seg.pk}").status_code == 405
     assert not AuditLog.objects.exists()
+
+
+def test_the_dedupe_looks_only_at_the_current_companys_rows(admin_client, company_admin, world, other_company, presign):
+    """The lookup filters by company too, so it uses the (company, -at) index; another company's row never counts."""
+    seg = add_video(world.rahim, local(PAST, 9))
+    AuditLog.objects.create(
+        company=other_company, user=company_admin, action=AuditLog.Action.VIDEO_VIEW, target=f"video:{seg.pk}"
+    )
+    admin_client.get(f"/app/media/video/{seg.pk}")
+    assert AuditLog.objects.filter(action=AuditLog.Action.VIDEO_VIEW, company=world.company).count() == 1
