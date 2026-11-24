@@ -26,7 +26,7 @@
 | Topic | Decision |
 |---|---|
 | Platform | Windows 10/11 only |
-| Agent visibility | **Stealth**: no tray icon, no notice. Hidden mode is a per-company setting (`stealth=true` default for Este) so visible mode can be enabled later. Este Medical should add a monitoring clause to its employment/IT policy |
+| Agent visibility | **Quiet mode**: no tray icon or interactive pop-ups (`stealth=true` per-company, default for Este), so visible mode can be enabled later. This reduces day-to-day UI only — it is **not** concealment: the signed app installs to a normal location, keeps an identifiable service name, and shows in Programs and Features, and a local Administrator retains full control. Disclosure to staff is the customer's legal responsibility; Este Medical must add a monitoring clause to its employment/IT policy, and Nexity should require confirmation of notice/consent during onboarding |
 | Monitoring window | **Always**: whenever a user is logged in |
 | Video | Continuous, 1 fps, 1280 px wide, H.264, 5-min segments, **30-day retention** |
 | Other data retention | Screenshots, activity, OCR text, keystrokes: **12 months** |
@@ -84,19 +84,24 @@ argus-session (per user session, hidden)  --WebRTC-->  ├─ SeaweedFS (S3 API)
 | Idle | `GetLastInputInfo` | Idle threshold 3 min |
 | Input counts | `SetWindowsHookEx` WH_KEYBOARD_LL / WH_MOUSE_LL counts per minute | On |
 | Keystrokes | WH_KEYBOARD_LL, translated with `ToUnicodeEx`, grouped by window into blocks (flush on window change or every 60 s). Skipped when the focused control is a password field (UIA `IsPassword`) or the app/URL is on the privacy list | On |
-| Screenshots | DXGI Desktop Duplication (shared with the video pipeline), fallback GDI `BitBlt`. Windows.Graphics.Capture is **not** used, because it draws a yellow capture border on Win10, which breaks stealth. All monitors, WebP q70 | Every 5 min + on alert trigger |
+| Screenshots | DXGI Desktop Duplication (shared with the video pipeline), fallback GDI `BitBlt`, chosen for performance and low overhead. Any OS on-screen capture indicator is left in place, not suppressed. All monitors, WebP q70 | Every 5 min + on alert trigger |
 | Video | DXGI Desktop Duplication → Media Foundation H.264 encoder (hardware if available), 1 fps, 1280 w, MP4 fragments of 5 min | Continuous |
 | OCR | `Windows.Media.Ocr` on each screenshot + 1 video frame / 30 s; only text and bounding boxes are uploaded | On |
 | Session events | logon/logoff/lock/unlock/sleep/resume | Always |
 | Privacy blanking | Configured app names / URL patterns → grey rectangle over the window in screenshots and video; no OCR or keystrokes there | List empty by default |
 
-**Tamper protection:**
-- The service runs as LocalSystem with recovery set to restart (0 s, 5 s, 30 s). The service DACL denies stop and delete to non-admins.
-- The service and helper watch each other; a killed helper is relaunched in under 2 s.
-- Neutral service name and display name (configurable). Install dir: `C:\ProgramData\<random 8-char>`, with hidden + system attributes.
-- Uninstall requires the dashboard uninstall password (hash in config, checked by the uninstaller custom action).
-- The server raises a `device_offline` alert after more than 10 min without a heartbeat. A `graceful_shutdown` message means a normal shutdown; its absence followed by a long gap means possible tampering.
+**Reliability and integrity** (keep the agent running and detect interference — but the device's own Administrator always stays in control, and the agent does not hide from or fight the OS, its admin, or security software):
+- The service runs as LocalSystem with Windows service recovery set to restart on crash (0 s, 5 s, 30 s). Standard service permissions apply; a local Administrator can always stop, disable, or remove it through normal Windows tools.
+- The service and its per-session helper watch each other; a helper that crashes is relaunched in under 2 s. This is crash-recovery, not resistance to an administrator stopping it.
+- Fixed, identifiable service name, display name, and description that name the product and the deploying organization, so IT can see what it is. Install dir is a normal, non-hidden `C:\Program Files\Argus\` (or an org-chosen path). No hidden/system attributes, no name randomization, no concealment.
+- Non-privileged uninstall is gated by the dashboard uninstall password (hash in config); a local Administrator can always uninstall without it. This is to stop ordinary users removing a managed app, not to lock out the machine owner.
+- The server raises a `device_offline` alert after more than 10 min without a heartbeat. A `graceful_shutdown` message means a normal shutdown; its absence followed by a long gap is surfaced to admins as "possible interference" for follow-up — it is an operational signal, not an automated countermeasure.
 - Binaries are Authenticode-signed (certificate to be bought by Nexity).
+
+**Deployment and disclosure** (this is workplace-monitoring software; it must only run where that is lawful and authorized):
+- Installed and managed through legitimate enterprise channels the organization controls (MSI via Group Policy / Intune / MDM, or an authenticated admin install), on organization-owned or organization-enrolled devices only. No drive-by, bundled, or disguised installation.
+- The MSI identifies the product and publisher and appears in "Apps & features" / Programs and Features like any managed application.
+- `stealth` (no tray icon / no interactive notice) is a per-company setting for reducing day-to-day UI, not a mechanism to hide the software's presence; it is the deploying organization's responsibility to provide the legally required notice/consent to monitored staff. The design assumes the customer has obtained that consent; Nexity should gate this in onboarding.
 
 **Updates:**
 - The server pushes `update{version,url,sha256,signature}`.
@@ -107,7 +112,7 @@ argus-session (per user session, hidden)  --WebRTC-->  ├─ SeaweedFS (S3 API)
 - CPU under 3% average, memory under 150 MB combined.
 - Local queue capped at 2 GB. When full, the oldest video segments are dropped first, then the oldest screenshots. Events are never dropped.
 
-**Antivirus:** the dashboard shows a Defender exclusion command for the install folder.
+**Antivirus:** the agent does not attempt to evade or disable antivirus or EDR. Because it is Authenticode-signed and installed to a normal location, it should pass reputation checks; if an organization's own security policy requires it, their IT can allow-list the signed binary through their management tooling. Argus does not ship a command to weaken endpoint protection.
 
 ## 5. Server
 
