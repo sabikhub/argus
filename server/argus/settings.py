@@ -18,6 +18,7 @@ INSTALLED_APPS = [
     "companies",
     "accounts",
     "monitoring",
+    "devices",
 ]
 
 MIDDLEWARE = [
