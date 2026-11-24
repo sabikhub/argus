@@ -310,7 +310,6 @@ textarea { min-height: 6rem; padding: 0.5rem 0.75rem; resize: vertical; }
   .facts { grid-template-columns: minmax(0, 10rem) minmax(0, 1fr); gap: 0.5rem 1rem; }
   .facts dt { margin-top: 0; }
 }
-```
 
 /* Plan 4b. Alert rules: a one-column form, checkbox groups, row actions that wrap, the type chooser. */
 .rule-form { max-width: 40rem; }
