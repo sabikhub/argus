@@ -171,9 +171,11 @@ argus-session (per user session, hidden)  --WebRTC-->  ├─ SeaweedFS (S3 API)
 | `POST /api/agent/enroll` | `{token, hostname, os}` → `{device_id, device_key, config}` |
 | `POST /api/agent/events` | Batch of activity / session / keystroke / ocr / health. Idempotent by client `event_id` (UUIDv7) |
 | `POST /api/agent/upload-url` | `{kind, start, end, size, sha256}` → presigned PUT (10 min) |
-| `POST /api/agent/upload-done` | Creates the Screenshot/VideoSegment row. Idempotent by sha256 |
+| `POST /api/agent/upload-done` | Creates the Screenshot/VideoSegment row. Idempotent per capture (session, start time, monitor) |
 | `GET /api/agent/config` | Current config |
 | `WS /ws/agent` | Heartbeat, config push, commands, WebRTC signalling |
+
+`S3_PUBLIC_ENDPOINT_URL` must be reachable by agents, and any reverse proxy in front of the S3 gateway must preserve the Host header and path, because presigned SigV4 signatures cover them.
 
 **Dashboard:**
 - Session auth plus CSRF, with HTMX endpoints under `/app/…`.
@@ -231,7 +233,7 @@ UI language is English; strings are wrapped for i18n so Bangla can be added late
 - **Queue full:** drop the oldest video, then screenshots. Never drop events.
 - **Capture or encoder failure:** log it to health, fall back to screenshot-only, retry the encoder every 10 min.
 - **Helper crash:** relaunched by the service. Crash count goes in health.
-- **Duplicate uploads:** the server de-duplicates by sha256 and event_id.
+- **Duplicate uploads:** the server de-duplicates media by capture identity (session, start time, monitor) and events by event_id.
 - **Server side:** Celery retries (3×, back-off). Storage over 85% raises a super-admin alert. Failed live-view connections fall back to TURN-only.
 
 ## 9. Testing

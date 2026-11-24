@@ -26,6 +26,11 @@ def test_sweep_orphans_scheduled_daily_at_22_utc():
     assert entry["schedule"].minute == {0}
 
 
+def test_beat_schedule_file_outside_source_tree():
+    compose = (settings.BASE_DIR / "docker-compose.dev.yml").read_text()
+    assert "celery -A argus beat -l info --schedule /tmp/celerybeat-schedule" in compose
+
+
 def test_redis_reachable():
     assert redis.Redis.from_url(settings.CELERY_BROKER_URL).ping() is True
 

@@ -15,22 +15,27 @@ def storage_used_bytes():
 
 
 def check_storage():
-    """Email super admins (at most every 6 h) when media usage passes the alert ratio. Returns the usage ratio."""
+    """Email super admins (at most every 6 h) when media usage passes the alert ratio. Returns the usage ratio.
+
+    The 6 h suppression starts only once an email has actually gone out: a failed send, or no
+    super admin to send to, leaves the next hourly run free to try again.
+    """
     used = storage_used_bytes()
     ratio = used / settings.ARGUS_STORAGE_CAPACITY_BYTES
-    if ratio >= settings.ARGUS_STORAGE_ALERT_RATIO and cache.add(ALERT_CACHE_KEY, 1, ALERT_REPEAT_SECONDS):
-        recipients = list(
-            User.objects.filter(role=Role.SUPER_ADMIN, is_active=True).values_list("email", flat=True)
-        )
-        if recipients:
-            send_mail(
-                subject=f"[Argus] Storage {ratio:.0%} full",
-                message=(
-                    f"Media storage is at {used / 1024**3:.1f} GB of "
-                    f"{settings.ARGUS_STORAGE_CAPACITY_BYTES / 1024**3:.0f} GB ({ratio:.0%}).\n"
-                    "Add disk space or shorten video retention."
-                ),
-                from_email=settings.DEFAULT_FROM_EMAIL,
-                recipient_list=recipients,
-            )
+    if ratio < settings.ARGUS_STORAGE_ALERT_RATIO or cache.get(ALERT_CACHE_KEY):
+        return ratio
+    recipients = list(User.objects.filter(role=Role.SUPER_ADMIN, is_active=True).values_list("email", flat=True))
+    if not recipients:
+        return ratio
+    send_mail(
+        subject=f"[Argus] Storage {ratio:.0%} full",
+        message=(
+            f"Media storage is at {used / 1024**3:.1f} GB of "
+            f"{settings.ARGUS_STORAGE_CAPACITY_BYTES / 1024**3:.0f} GB ({ratio:.0%}).\n"
+            "Add disk space or shorten video retention."
+        ),
+        from_email=settings.DEFAULT_FROM_EMAIL,
+        recipient_list=recipients,
+    )
+    cache.set(ALERT_CACHE_KEY, 1, ALERT_REPEAT_SECONDS)
     return ratio

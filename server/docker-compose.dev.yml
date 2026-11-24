@@ -55,7 +55,7 @@ services:
     command: celery -A argus worker -l info
   beat:
     <<: *app
-    command: celery -A argus beat -l info
+    command: celery -A argus beat -l info --schedule /tmp/celerybeat-schedule
 
 volumes:
   s3data:

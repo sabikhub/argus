@@ -1,4 +1,6 @@
 import uuid
+from smtplib import SMTPException
+from unittest import mock
 
 import pytest
 from django.core import mail
@@ -13,10 +15,19 @@ pytestmark = pytest.mark.django_db
 
 
 @pytest.fixture(autouse=True)
-def clean_cache():
+def clean_cache(settings):
+    # A private in-memory cache: clearing it must never touch the shared dev Redis.
+    settings.CACHES = {"default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache", "LOCATION": "watch"}}
     cache.clear()
     yield
     cache.clear()
+
+
+def test_tests_use_private_cache():
+    from django.core.cache import caches
+    from django.core.cache.backends.locmem import LocMemCache
+
+    assert isinstance(caches["default"], LocMemCache)
 
 
 def add_shot(session, size):
@@ -50,3 +61,24 @@ def test_no_alert_below_threshold(agent_session, settings):
     add_shot(agent_session, 100)
     check_storage()
     assert mail.outbox == []
+
+
+def test_failed_send_is_retried_next_run(agent_session, settings):
+    settings.ARGUS_STORAGE_CAPACITY_BYTES = 1000
+    User.objects.create_superuser("root@nexity.test", "pw-1234567!")
+    add_shot(agent_session, 900)
+    with mock.patch("ops.storage_watch.send_mail", side_effect=SMTPException("smtp down")):
+        with pytest.raises(SMTPException):
+            check_storage()
+    check_storage()
+    assert len(mail.outbox) == 1
+
+
+def test_no_recipients_does_not_suppress_later_alert(agent_session, settings):
+    settings.ARGUS_STORAGE_CAPACITY_BYTES = 1000
+    add_shot(agent_session, 900)
+    check_storage()
+    assert mail.outbox == []
+    User.objects.create_superuser("root@nexity.test", "pw-1234567!")
+    check_storage()
+    assert len(mail.outbox) == 1
