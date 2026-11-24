@@ -16,6 +16,10 @@ _BOTO_CONFIG = Config(
 )
 
 
+class StorageError(Exception):
+    """The S3 API accepted a request but reported per-object failures."""
+
+
 def _client(endpoint_url):
     cfg = settings.ARGUS_S3
     return boto3.client(
@@ -57,10 +61,11 @@ def ensure_bucket(wait_seconds=30):
             time.sleep(1)
 
 
-def presign_put(key, content_type, ttl):
+def presign_put(key, content_type, size, ttl):
+    """Presigned PUT that only accepts exactly `size` bytes (Content-Length is a signed header)."""
     return public_client().generate_presigned_url(
         "put_object",
-        Params={"Bucket": bucket_name(), "Key": key, "ContentType": content_type},
+        Params={"Bucket": bucket_name(), "Key": key, "ContentType": content_type, "ContentLength": size},
         ExpiresIn=ttl,
         HttpMethod="PUT",
     )
@@ -95,4 +100,10 @@ def delete_keys(keys):
     client = internal_client()
     for i in range(0, len(keys), 1000):
         chunk = keys[i : i + 1000]
-        client.delete_objects(Bucket=bucket_name(), Delete={"Objects": [{"Key": k} for k in chunk], "Quiet": True})
+        response = client.delete_objects(
+            Bucket=bucket_name(), Delete={"Objects": [{"Key": k} for k in chunk], "Quiet": True}
+        )
+        errors = response.get("Errors") or []
+        if errors:
+            detail = ", ".join(f"{e.get('Key')}: {e.get('Code')} {e.get('Message', '')}".strip() for e in errors)
+            raise StorageError(f"Failed to delete {len(errors)} object(s): {detail}")

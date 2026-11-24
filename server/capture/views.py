@@ -59,9 +59,11 @@ def upload_url(request):
     return Response(
         {
             "already_uploaded": False,
-            "url": storage.presign_put(key, kind["content_type"], settings.ARGUS_UPLOAD_URL_TTL_SECONDS),
+            "url": storage.presign_put(
+                key, kind["content_type"], data["size"], settings.ARGUS_UPLOAD_URL_TTL_SECONDS
+            ),
             "method": "PUT",
-            "headers": {"Content-Type": kind["content_type"]},
+            "headers": {"Content-Type": kind["content_type"], "Content-Length": str(data["size"])},
             "upload_token": token,
         }
     )

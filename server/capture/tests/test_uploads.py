@@ -1,4 +1,5 @@
 import hashlib
+import urllib.error
 import urllib.request
 from unittest import mock
 
@@ -86,10 +87,19 @@ def test_done_before_put_is_409(agent, agent_session, s3):
     assert Screenshot.objects.count() == 0
 
 
-def test_size_mismatch_is_409_and_object_removed(agent, agent_session, s3):
+def test_upload_url_locks_content_length(agent, agent_session, s3):
     r = agent.post(URL_EP, meta(agent_session))
-    put(r.data["url"], DATA + b"extra", r.data["headers"])
+    assert r.data["headers"]["Content-Length"] == str(len(DATA))
+    with pytest.raises(urllib.error.HTTPError):
+        put(r.data["url"], DATA + b"extra", {"Content-Type": r.data["headers"]["Content-Type"]})
+
+
+def test_size_mismatch_is_409_and_object_removed(agent, agent_session, s3):
+    # The presigned URL refuses other lengths, so write the wrong-size object server-side
+    # to exercise upload-done's own size check (defence in depth).
+    r = agent.post(URL_EP, meta(agent_session))
     payload = signing.loads(r.data["upload_token"], salt="argus.upload")
+    s3.put_bytes(payload["key"], DATA + b"extra", "image/webp")
     assert agent.post(DONE_EP, {"upload_token": r.data["upload_token"]}).status_code == 409
     assert s3.object_size(payload["key"]) is None
 
