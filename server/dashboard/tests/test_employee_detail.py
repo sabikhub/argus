@@ -50,3 +50,18 @@ def test_activity_tab_lists_apps_and_domains_for_the_day(admin_client, world):
 def test_other_company_employee_is_404(admin_client, world):
     assert admin_client.get(f"/app/employees/{world.outsider.pk}/").status_code == 404
     assert admin_client.get(f"/app/employees/{world.outsider.pk}/activity").status_code == 404
+
+
+@pytest.mark.parametrize("value", ["0001-01-01", "2019-12-31", "9999-12-31"])
+@pytest.mark.parametrize("tab", ["", "activity", "screenshots"])
+def test_dates_outside_the_supported_range_fall_back_to_today(admin_client, world, company, value, tab):
+    r = admin_client.get(f"/app/employees/{world.rahim.pk}/{tab}?date={value}")
+    assert r.status_code == 200
+    assert r.context["day"] == local_today(company)
+
+
+def test_parse_day_keeps_dates_inside_the_range(company):
+    from dashboard.services.days import parse_day
+
+    assert parse_day("2020-01-01", company) == date(2020, 1, 1)
+    assert parse_day("0001-01-01", company) == local_today(company)
