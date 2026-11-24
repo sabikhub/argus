@@ -23,6 +23,7 @@ INSTALLED_APPS = [
     "capture",
     "analytics",
     "ops",
+    "alerts",
 ]
 
 MIDDLEWARE = [
