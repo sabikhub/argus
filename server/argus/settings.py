@@ -21,6 +21,7 @@ INSTALLED_APPS = [
     "devices",
     "capture",
     "analytics",
+    "ops",
 ]
 
 MIDDLEWARE = [
