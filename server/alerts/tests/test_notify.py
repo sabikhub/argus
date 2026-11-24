@@ -84,12 +84,12 @@ def test_task_retries_on_smtp_error(company, admins):
     retry.assert_called_once()
 
 
-def test_sweep_sends_old_unsent_and_skips_others(company, admins, mailoutbox):
+def test_sweep_sends_old_unsent_and_skips_others(company, admins, mailoutbox, settings):
     now = timezone.now()
     due = make_alert(company, key="due", created_at=now - timedelta(minutes=10))
     make_alert(company, key="fresh", created_at=now - timedelta(minutes=1))
     make_alert(company, key="stale", created_at=now - timedelta(days=2))
-    make_alert(company, key="gaveup", created_at=now - timedelta(minutes=10), notify_attempts=5)
+    make_alert(company, key="gaveup", created_at=now - timedelta(minutes=10), notify_attempts=settings.ARGUS_ALERT_EMAIL_MAX_ATTEMPTS)
     assert sweep_unsent_notifications() == 1
     assert len(mailoutbox) == 1 and f"/app/alerts/{due.pk}" in mailoutbox[0].body
 
@@ -104,9 +104,100 @@ def test_sweep_continues_after_one_failure(company, admins, mailoutbox):
     def flaky(*args, **kwargs):
         calls.append(1)
         if len(calls) == 1:
-            raise smtplib.SMTPServerDisconnected("down")
+            raise smtplib.SMTPRecipientsRefused({})  # per-alert error, not the connection
         return real(*args, **kwargs)
 
     with mock.patch("alerts.notify.send_mail", side_effect=flaky):
         assert sweep_unsent_notifications() == 1
     assert len(mailoutbox) == 1
+
+
+def test_already_notified_alert_does_not_count_an_attempt(company, admins, mailoutbox):
+    alert = make_alert(company, notified_at=timezone.now(), notify_attempts=2)
+    assert notify.send_alert_email(alert.pk) is False
+    alert.refresh_from_db()
+    assert alert.notify_attempts == 2 and mailoutbox == []
+
+
+def test_log_error_once_when_attempts_reach_the_cap(company, admins, settings, caplog):
+    settings.ARGUS_ALERT_EMAIL_MAX_ATTEMPTS = 3
+    alert = make_alert(company, notify_attempts=1)
+    with mock.patch("alerts.notify.send_mail", side_effect=smtplib.SMTPServerDisconnected("down")):
+        for _ in range(3):
+            with pytest.raises(smtplib.SMTPException):
+                notify.send_alert_email(alert.pk)
+    errors = [r for r in caplog.records if r.levelname == "ERROR"]
+    assert len(errors) == 1 and f"alert {alert.pk}" in errors[0].getMessage()
+    alert.refresh_from_db()
+    assert alert.notify_attempts == 4
+
+
+def test_sweep_cap_is_ten_attempts(settings):
+    assert settings.ARGUS_ALERT_EMAIL_MAX_ATTEMPTS == 10
+
+
+def test_sweep_stops_at_connection_error(company, admins, mailoutbox, caplog):
+    now = timezone.now()
+    a = make_alert(company, key="a", created_at=now - timedelta(minutes=10))
+    b = make_alert(company, key="b", created_at=now - timedelta(minutes=9))
+    with mock.patch("alerts.notify.send_mail", side_effect=smtplib.SMTPConnectError(421, "no")) as send:
+        assert sweep_unsent_notifications() == 0
+    assert send.call_count == 1
+    a.refresh_from_db()
+    b.refresh_from_db()
+    assert (a.notify_attempts, b.notify_attempts) == (1, 0)
+    assert "sweep stopped" in caplog.text
+
+
+def test_sweep_reuses_one_mail_connection(company, admins):
+    now = timezone.now()
+    for key in ("a", "b"):
+        make_alert(company, key=key, created_at=now - timedelta(minutes=10))
+    conn = mock.MagicMock()
+    with mock.patch("alerts.tasks.get_connection", return_value=conn) as get_conn, mock.patch(
+        "alerts.notify.send_mail"
+    ) as send:
+        assert sweep_unsent_notifications() == 2
+    get_conn.assert_called_once()
+    assert [c.kwargs["connection"] for c in send.call_args_list] == [conn, conn]
+    conn.close.assert_called_once()
+
+
+@pytest.mark.django_db(transaction=True)
+def test_locked_alert_is_skipped_without_waiting_or_counting(company, admins, mailoutbox):
+    import threading
+
+    from django.db import connection, transaction
+
+    alert = make_alert(company)
+    locked, release = threading.Event(), threading.Event()
+
+    def hold_lock():
+        try:
+            with transaction.atomic():
+                Alert.objects.select_for_update().get(pk=alert.pk)
+                locked.set()
+                release.wait(10)
+        finally:
+            connection.close()
+
+    t = threading.Thread(target=hold_lock)
+    t.start()
+    try:
+        assert locked.wait(10)
+        assert notify.send_alert_email(alert.pk) is False
+    finally:
+        release.set()
+        t.join()
+    alert.refresh_from_db()
+    assert alert.notify_attempts == 0 and alert.notified_at is None and mailoutbox == []
+
+
+def test_offline_last_seen_shown_in_company_timezone(company, device, admins, mailoutbox):
+    rule = AlertRule.objects.get(company=company, type="device_offline")
+    alert = make_alert(
+        company, rule=rule, device=device,
+        details={"hostname": "PC-01", "last_seen": "2026-11-24T03:05:00+00:00", "user_logged_in": True},
+    )
+    notify.send_alert_email(alert.pk)
+    assert "Last seen: 2026-11-24 09:05 (Asia/Dhaka) (a user was logged in)" in mailoutbox[0].body

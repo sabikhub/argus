@@ -4,6 +4,7 @@ from datetime import timedelta
 
 from celery import shared_task
 from django.conf import settings
+from django.core.mail import get_connection
 from django.db import OperationalError
 from django.utils import timezone
 
@@ -42,9 +43,24 @@ def send_alert_notifications(self, alert_id):
         raise self.retry(exc=exc, countdown=60 * 2**self.request.retries)
 
 
+def _is_connection_error(exc):
+    """True if the mail server itself is unreachable or refusing us, so every later send would fail too.
+
+    smtplib.SMTPException subclasses OSError, so a bare OSError check would also match per-message errors
+    such as SMTPRecipientsRefused; only non-SMTP OSErrors (socket errors, timeouts) count here.
+    """
+    if isinstance(exc, (smtplib.SMTPServerDisconnected, smtplib.SMTPConnectError, smtplib.SMTPAuthenticationError)):
+        return True
+    return isinstance(exc, OSError) and not isinstance(exc, smtplib.SMTPException)
+
+
 @shared_task(name="alerts.tasks.sweep_unsent_notifications")
 def sweep_unsent_notifications():
-    """Send alerts whose email was never queued or ran out of task retries. Returns emails sent."""
+    """Send alerts whose email was never queued or ran out of task retries. Returns emails sent.
+
+    Bounded by UNSENT_MAX_AGE and ARGUS_ALERT_EMAIL_MAX_ATTEMPTS. One SMTP connection serves the whole
+    sweep; it stops at the first connection-level error and skips past any per-alert error.
+    """
     now = timezone.now()
     pending = Alert.objects.filter(
         notified_at__isnull=True,
@@ -53,11 +69,18 @@ def sweep_unsent_notifications():
         created_at__gte=now - UNSENT_MAX_AGE,
     ).order_by("created_at").values_list("pk", flat=True)
     sent = 0
-    for pk in list(pending[:500]):
-        try:
-            sent += notify.send_alert_email(pk)
-        except Exception:
-            log.exception("alert email failed alert=%s", pk)
+    connection = get_connection()
+    try:
+        for pk in list(pending[:500]):
+            try:
+                sent += notify.send_alert_email(pk, connection=connection)
+            except Exception as exc:
+                if _is_connection_error(exc):
+                    log.exception("mail server unavailable; sweep stopped at alert=%s", pk)
+                    break
+                log.exception("alert email failed alert=%s", pk)
+    finally:
+        connection.close()
     return sent
 
 

@@ -135,7 +135,8 @@ EMAIL_TIMEOUT = 20
 
 # Used to build links in emails.
 ARGUS_PUBLIC_BASE_URL = os.environ.get("ARGUS_PUBLIC_BASE_URL", "https://argus.nexityservices.com").rstrip("/")
-ARGUS_ALERT_EMAIL_MAX_ATTEMPTS = 5
+# The unsent-email sweep retries an alert until this many attempts, and only for 24 h after it was created.
+ARGUS_ALERT_EMAIL_MAX_ATTEMPTS = 10
 
 # A device that has made no authenticated request for this long is shown offline.
 ARGUS_DEVICE_OFFLINE_SECONDS = 300
