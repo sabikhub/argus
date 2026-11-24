@@ -7,6 +7,7 @@ from django_otp import user_has_device
 from audit.log import audit
 from audit.models import AuditLog
 from dashboard.access import otp_step, public
+from dashboard.forms import LoginForm
 from dashboard.services.twofactor import otp_required
 
 
@@ -14,6 +15,7 @@ class DashboardLoginView(LoginView):
     """Email + password. django-axes counts failures through the auth backend and signals."""
 
     template_name = "dashboard/auth/login.html"
+    form_class = LoginForm
     redirect_authenticated_user = True
 
     def form_valid(self, form):

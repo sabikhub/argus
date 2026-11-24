@@ -207,3 +207,5 @@ LOGIN_REDIRECT_URL = "dashboard:overview"
 AXES_LOCKOUT_TEMPLATE = "dashboard/auth/lockout.html"
 # The login form posts the email in a field named "username"; axes defaults to User.USERNAME_FIELD ("email") and would record no username.
 AXES_USERNAME_FORM_FIELD = "username"
+# Lockouts are keyed on the lower-cased email, so changing case does not reset the failure count.
+AXES_USERNAME_CALLABLE = "accounts.usernames.axes_username"

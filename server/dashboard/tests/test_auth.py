@@ -82,3 +82,17 @@ def test_post_without_csrf_token_is_rejected(manager):
 def test_signed_in_admin_sees_overview(admin_client):
     r = admin_client.get("/app/")
     assert r.status_code == 200 and b"Overview" in r.content
+
+
+def test_email_is_case_insensitive_at_sign_in(client, manager):
+    r = client.post(LOGIN, {"username": "  M@ESTE.test ", "password": PASSWORD})
+    assert r.status_code == 302 and r.url == "/app/"
+    assert int(client.session["_auth_user_id"]) == manager.pk
+
+
+def test_lockout_counts_across_case_variants(client, manager):
+    for variant in ("m@este.test", "M@este.test", "m@ESTE.TEST", " M@Este.Test", "m@este.TEST "):
+        client.post(LOGIN, {"username": variant, "password": "nope"})
+    r = client.post(LOGIN, {"username": "m@este.test", "password": PASSWORD})
+    assert r.status_code == 429
+    assert "_auth_user_id" not in client.session

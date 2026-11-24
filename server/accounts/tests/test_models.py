@@ -1,5 +1,6 @@
 import pytest
 from django.core.exceptions import ValidationError
+from django.db import IntegrityError, transaction
 
 from accounts.models import Role, User
 
@@ -31,6 +32,18 @@ def test_create_superuser():
     assert u.company is None
 
 
-def test_email_domain_is_normalized(company):
-    u = User.objects.create_user("Admin@ESTE.TEST", "pw-1234567!", role=Role.COMPANY_ADMIN, company=company)
-    assert u.email == "Admin@este.test"
+def test_email_is_stored_lower_case(company):
+    u = User.objects.create_user(" Admin@ESTE.TEST ", "pw-1234567!", role=Role.COMPANY_ADMIN, company=company)
+    assert u.email == "admin@este.test"
+
+
+def test_case_variant_emails_cannot_both_exist(company):
+    User.objects.create_user("alice@este.test", "pw-1234567!", company=company)
+    # Bypass create_user's normalisation: the database constraint is what stops the duplicate.
+    with pytest.raises(IntegrityError), transaction.atomic():
+        User.objects.bulk_create([User(email="ALICE@este.test", company=company)])
+
+
+def test_natural_key_lookup_ignores_case(company):
+    u = User.objects.create_user("alice@este.test", "pw-1234567!", company=company)
+    assert User.objects.get_by_natural_key("ALICE@Este.Test") == u
