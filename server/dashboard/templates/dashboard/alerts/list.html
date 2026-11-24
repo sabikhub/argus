@@ -1,0 +1,83 @@
+{% extends "dashboard/app.html" %}
+{% load i18n %}
+{% block title %}{% translate "Alerts" %} · Argus{% endblock %}
+{% block content %}
+<div class="page-head">
+  <h1>{% translate "Alerts" %}</h1>
+</div>
+<form class="card section filters" method="get" action="{% url 'dashboard:alerts' %}">
+  <div class="field">
+    <label for="f-type">{% translate "Type" %}</label>
+    <select id="f-type" name="type">
+      <option value="">{% translate "All types" %}</option>
+      {% for value, label in types %}<option value="{{ value }}"{% if value == filters.type %} selected{% endif %}>{{ label }}</option>{% endfor %}
+    </select>
+  </div>
+  <div class="field">
+    <label for="f-severity">{% translate "Severity" %}</label>
+    <select id="f-severity" name="severity">
+      <option value="">{% translate "All severities" %}</option>
+      {% for value, label in severities %}<option value="{{ value }}"{% if value == filters.severity %} selected{% endif %}>{{ label }}</option>{% endfor %}
+    </select>
+  </div>
+  <div class="field">
+    <label for="f-ack">{% translate "Status" %}</label>
+    <select id="f-ack" name="ack">
+      <option value="">{% translate "All" %}</option>
+      <option value="no"{% if filters.ack == "no" %} selected{% endif %}>{% translate "Not acknowledged" %}</option>
+      <option value="yes"{% if filters.ack == "yes" %} selected{% endif %}>{% translate "Acknowledged" %}</option>
+    </select>
+  </div>
+  <div class="field">
+    <label for="f-employee">{% translate "Employee" %}</label>
+    <select id="f-employee" name="employee">
+      <option value="">{% translate "All employees" %}</option>
+      {% for e in employees %}<option value="{{ e.pk }}"{% if e.pk == filters.employee_id %} selected{% endif %}>{{ e.name }}</option>{% endfor %}
+    </select>
+  </div>
+  <div class="form-actions"><button class="btn" type="submit">{% translate "Filter" %}</button></div>
+</form>
+{% if page.object_list %}
+<form method="post" action="{% url 'dashboard:alerts_bulk_ack' %}">
+  {% csrf_token %}
+  <input type="hidden" name="query" value="{{ request.GET.urlencode }}">
+  <div class="bulk-bar">
+    <label class="check"><input type="checkbox" data-check-all> {% translate "Select all on this page" %}</label>
+    <button class="btn btn-primary" type="submit">{% translate "Acknowledge selected" %}</button>
+  </div>
+  <table class="table stack">
+    <thead>
+      <tr>
+        <th scope="col"><span class="visually-hidden">{% translate "Select" %}</span></th>
+        <th scope="col">{% translate "When" %}</th>
+        <th scope="col">{% translate "Alert" %}</th>
+        <th scope="col">{% translate "Employee" %}</th>
+        <th scope="col">{% translate "Severity" %}</th>
+        <th scope="col">{% translate "Status" %}</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for alert in page %}
+      <tr>
+        <td data-label="{% translate 'Select' %}">{% if not alert.acknowledged_at %}<label class="check"><input type="checkbox" name="ids" value="{{ alert.pk }}"><span class="visually-hidden">{% blocktranslate with pk=alert.pk %}Select alert {{ pk }}{% endblocktranslate %}</span></label>{% endif %}</td>
+        <td data-label="{% translate 'When' %}">{{ alert.created_at|date:"j M, H:i" }}</td>
+        <td data-label="{% translate 'Alert' %}"><a class="cell-link" href="{% url 'dashboard:alert_detail' alert.pk %}">{{ alert.get_type_display }}</a></td>
+        <td data-label="{% translate 'Employee' %}">{{ alert.employee.name|default:"—" }}</td>
+        <td data-label="{% translate 'Severity' %}"><span class="badge sev sev-{{ alert.severity }}"><span class="swatch" aria-hidden="true"></span>{{ alert.get_severity_display }}</span></td>
+        <td data-label="{% translate 'Status' %}">{% if alert.acknowledged_at %}{% translate "Acknowledged" %}{% else %}<strong>{% translate "Open" %}</strong>{% endif %}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</form>
+{% if page.has_other_pages %}
+<nav class="pager" aria-label="{% translate 'Pages' %}">
+  {% if page.has_previous %}<a class="btn" href="{% querystring page=page.previous_page_number %}" rel="prev">‹ {% translate "Newer" %}</a>{% endif %}
+  <span class="muted">{% blocktranslate with n=page.number total=page.paginator.num_pages %}Page {{ n }} of {{ total }}{% endblocktranslate %}</span>
+  {% if page.has_next %}<a class="btn" href="{% querystring page=page.next_page_number %}" rel="next">{% translate "Older" %} ›</a>{% endif %}
+</nav>
+{% endif %}
+{% else %}
+<p class="empty">{% translate "No alerts match." %}</p>
+{% endif %}
+{% endblock %}

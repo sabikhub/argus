@@ -1,0 +1,10 @@
+{% load i18n %}
+{% if alert.acknowledged_at %}
+<p class="ack-done"><span class="dot dot-online" aria-hidden="true"></span>{% blocktranslate trimmed with who=alert.acknowledged_by.email|default:_("a removed user") when=alert.acknowledged_at|date:"j M Y, H:i" %}Acknowledged by {{ who }} on {{ when }}.{% endblocktranslate %}</p>
+{% else %}
+<form method="post" action="{% url 'dashboard:alert_ack' alert.pk %}" hx-post="{% url 'dashboard:alert_ack' alert.pk %}" hx-target="#ack-box" hx-swap="innerHTML">
+  {% csrf_token %}
+  <p class="muted">{% translate "Not acknowledged yet." %}</p>
+  <button class="btn btn-primary" type="submit">{% translate "Acknowledge" %}</button>
+</form>
+{% endif %}

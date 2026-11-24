@@ -92,6 +92,13 @@
     var input = event.target;
     if (input.matches("[data-autosubmit]") && input.form && input.value) {
       input.form.requestSubmit();
+      return;
+    }
+    // Alerts list: "select all on this page" ticks every alert checkbox in the same form.
+    if (input.matches("[data-check-all]") && input.form) {
+      Array.prototype.forEach.call(input.form.querySelectorAll('input[type="checkbox"][name="ids"]'), function (box) {
+        box.checked = input.checked;
+      });
     }
   });
 })();

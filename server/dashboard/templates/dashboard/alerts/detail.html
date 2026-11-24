@@ -1,0 +1,42 @@
+{% extends "dashboard/app.html" %}
+{% load i18n %}
+{% block title %}{{ alert.get_type_display }} · Argus{% endblock %}
+{% block content %}
+<p><a class="back" href="{% url 'dashboard:alerts' %}">‹ {% translate "All alerts" %}</a></p>
+<div class="page-head">
+  <h1>{{ alert.get_type_display }}</h1>
+  <span class="badge sev sev-{{ alert.severity }}"><span class="swatch" aria-hidden="true"></span>{{ alert.get_severity_display }}</span>
+</div>
+<div class="grid grid-2 section">
+  <section class="card" aria-labelledby="h-what">
+    <h2 id="h-what">{% translate "What happened" %}</h2>
+    <dl class="facts">
+      <dt>{% translate "When" %}</dt><dd>{{ alert.occurred_at|date:"j M Y, H:i" }}</dd>
+      <dt>{% translate "Noticed" %}</dt><dd>{{ alert.created_at|date:"j M Y, H:i" }}</dd>
+      <dt>{% translate "Employee" %}</dt>
+      <dd>{% if alert.employee %}<a href="{% url 'dashboard:employee_timeline' alert.employee.pk %}?date={{ alert.occurred_at|date:'Y-m-d' }}">{{ alert.employee.name }}</a>{% else %}{% translate "Unmapped user" %}{% endif %}</dd>
+      {% if alert.device %}<dt>{% translate "PC" %}</dt><dd>{{ alert.device.hostname }}</dd>{% endif %}
+      <dt>{% translate "Rule" %}</dt><dd>{{ alert.rule.name|default:_("(deleted rule)") }}</dd>
+      {% for label, text in facts %}<dt>{{ label }}</dt><dd class="fact-text">{{ text }}</dd>{% endfor %}
+    </dl>
+  </section>
+  <section class="card" aria-labelledby="h-evidence">
+    <h2 id="h-evidence">{% translate "Evidence" %}</h2>
+    {% if alert.evidence_screenshot_id %}
+    <a class="evidence" href="{% url 'dashboard:screenshot_media' alert.evidence_screenshot_id %}?open=1" data-lightbox data-caption="{{ alert.occurred_at|date:'j M Y, H:i' }}">
+      <img src="{% url 'dashboard:screenshot_media' alert.evidence_screenshot_id %}?size=thumb" loading="lazy" decoding="async" width="320" height="200" alt="{% translate 'Screenshot taken nearest the alert' %}">
+    </a>
+    {% else %}
+    <p class="empty">{% translate "No screenshot near this moment." %}</p>
+    {% endif %}
+    {% if recording %}
+    <a class="btn" href="{% url 'dashboard:employee_recordings' alert.employee_id %}?segment={{ recording.0 }}&amp;t={{ recording.1 }}">{% translate "Watch the recording at this moment" %}</a>
+    {% endif %}
+  </section>
+</div>
+<section class="card section" aria-labelledby="h-ack">
+  <h2 id="h-ack">{% translate "Status" %}</h2>
+  <div id="ack-box">{% include "dashboard/alerts/_ack.html" %}</div>
+</section>
+{% include "dashboard/partials/lightbox.html" %}
+{% endblock %}

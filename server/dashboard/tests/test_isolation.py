@@ -4,8 +4,9 @@ from django.urls import reverse
 from django.utils import timezone
 
 from accounts.models import Role
+from alerts.models import Alert
 from dashboard.scoping import SESSION_COMPANY_KEY
-from dashboard.tests.helpers import add_shot, add_video, login_as
+from dashboard.tests.helpers import add_alert, add_shot, add_video, login_as
 
 pytestmark = pytest.mark.django_db
 
@@ -32,6 +33,11 @@ def recording_events_url(employee):
     return reverse("dashboard:recording_events", args=[employee.pk]) + f"?segment={segment.pk}"
 
 
+def alert_url(name):
+    """build(employee) for a URL about a fresh alert of that employee."""
+    return lambda employee: reverse(name, args=[add_alert(employee).pk])
+
+
 # URLs about one employee's data: name -> (HTTP method, build(employee) -> URL, status for a viewer in scope).
 # build() creates fresh rows on every call, so a test may call it more than once.
 OBJECT_URLS = {
@@ -45,15 +51,21 @@ OBJECT_URLS = {
     "dashboard:video_thumb": ("get", video_thumb_url, 302),
     "dashboard:employee_seek": ("get", employee_url("dashboard:employee_seek"), 302),
     "dashboard:employee_keystrokes": ("get", employee_url("dashboard:employee_keystrokes"), 200),
+    "dashboard:alert_detail": ("get", alert_url("dashboard:alert_detail"), 200),
+    "dashboard:alert_ack": ("post", alert_url("dashboard:alert_ack"), 302),
 }
 # Pages listing many employees (each shows employee names).
-LIST_URLS = ["dashboard:overview", "dashboard:overview_partial", "dashboard:employees", "dashboard:search"]
+LIST_URLS = [
+    "dashboard:overview", "dashboard:overview_partial", "dashboard:employees", "dashboard:search", "dashboard:alerts",
+]
 # Sign-in, 2FA and company switching are covered by test_auth, test_twofactor and test_tenant.
 ACCOUNT_URLS = {
     "dashboard:login", "dashboard:logout", "dashboard:otp_setup", "dashboard:otp_verify", "dashboard:switch_company",
 }
 # URLs with their own scoping tests at the end of this file.
-SPECIAL_URLS = set()
+# URLs with their own scoping tests: bulk acknowledge is covered by test_alerts_pages.py
+# (test_bulk_acknowledge_touches_only_alerts_in_scope) and by the anonymous test at the end of this file.
+SPECIAL_URLS = {"dashboard:alerts_bulk_ack"}
 
 
 def all_suite_urls():
@@ -163,3 +175,9 @@ def test_anonymous_media_open_form_redirects_to_sign_in(client, world):
     pk = add_shot(world.rahim, timezone.now()).pk
     r = client.get(reverse("dashboard:screenshot_media", args=[pk]) + "?open=1")
     assert r.status_code == 302 and r.url.startswith("/app/login?next=")
+
+
+def test_anonymous_bulk_acknowledge_is_sent_to_sign_in(client, world):
+    r = client.post(reverse("dashboard:alerts_bulk_ack"), {"ids": [add_alert(world.rahim).pk]})
+    assert r.status_code == 302 and r.url.startswith("/app/login?next=")
+    assert not Alert.objects.filter(acknowledged_at__isnull=False).exists()

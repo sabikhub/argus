@@ -1,6 +1,6 @@
 from django.urls import path
 
-from dashboard.views import auth, company, employees, media, overview, recordings, search, twofactor
+from dashboard.views import alerts, auth, company, employees, media, overview, recordings, search, twofactor
 
 app_name = "dashboard"
 
@@ -14,6 +14,10 @@ urlpatterns = [
     path("partials/overview", overview.overview_partial, name="overview_partial"),
     path("employees", employees.employee_list, name="employees"),
     path("search", search.search_page, name="search"),
+    path("alerts", alerts.alert_list, name="alerts"),
+    path("alerts/ack", alerts.alerts_bulk_ack, name="alerts_bulk_ack"),
+    path("alerts/<int:pk>", alerts.alert_detail, name="alert_detail"),
+    path("alerts/<int:pk>/ack", alerts.alert_ack, name="alert_ack"),
     path("employees/<int:pk>/", employees.employee_timeline, name="employee_timeline"),
     path("employees/<int:pk>/activity", employees.employee_activity, name="employee_activity"),
     path("employees/<int:pk>/screenshots", employees.employee_screenshots, name="employee_screenshots"),
