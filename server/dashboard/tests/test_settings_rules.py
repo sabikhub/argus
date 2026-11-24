@@ -146,3 +146,59 @@ def test_settings_are_in_the_sidebar_for_admins_only(admin_client, client, make_
     assert 'href="/app/settings/"' in admin_client.get("/app/").content.decode()
     login_as(client, make_user(Role.MANAGER, company, email="m@este.test", departments=[world.pharmacy]))
     assert 'href="/app/settings/"' not in client.get("/app/").content.decode()
+
+
+def test_marking_upserts_every_pair_in_one_query(world):
+    from django.db import connection
+    from django.test.utils import CaptureQueriesContext
+
+    today = local_today(world.company)
+    for employee in (world.rahim, world.karim):
+        add_summary(employee, today)
+        add_summary(employee, today - timedelta(days=1))
+    DirtyDay.objects.create(company=world.company, employee=world.rahim, date=today)  # an existing marker
+    old_token = DirtyDay.objects.get(employee=world.rahim, date=today).token
+    with CaptureQueriesContext(connection) as queries:
+        assert mark_recent_days_dirty(world.company) == 4
+    inserts = [q["sql"] for q in queries.captured_queries if q["sql"].startswith('INSERT INTO "analytics_dirtyday"')]
+    assert len(inserts) == 1 and len(queries.captured_queries) == 2
+    assert dirty(world.rahim) == dirty(world.karim) == {today, today - timedelta(days=1)}
+    assert DirtyDay.objects.get(employee=world.rahim, date=today).token != old_token
+
+
+def test_marking_can_be_limited_to_departments(world):
+    from dashboard.tests.helpers import make_employee
+
+    today = local_today(world.company)
+    loose = make_employee(world.company, "Lina")
+    for employee in (world.rahim, world.karim, loose):
+        add_summary(employee, today)
+    assert mark_recent_days_dirty(world.company, department_ids=[world.pharmacy.pk]) == 1
+    assert dirty(world.rahim) == {today} and dirty(world.karim) == dirty(loose) == set()
+
+
+def test_a_department_rule_marks_only_that_departments_employees(admin_client, world):
+    today = local_today(world.company)
+    add_summary(world.rahim, today)
+    add_summary(world.karim, today)
+    assert post_rule(admin_client, department=world.pharmacy.pk).status_code == 302
+    assert dirty(world.rahim) == {today} and dirty(world.karim) == set()
+
+
+def test_moving_a_rule_to_another_department_marks_both(admin_client, world):
+    today = local_today(world.company)
+    add_summary(world.rahim, today)
+    add_summary(world.karim, today)
+    rule = add_productivity_rule(world.company, "excel.exe", department=world.pharmacy)
+    data = {"match_type": "app", "pattern": "excel.exe", "category": "productive", "department": world.sales.pk}
+    assert admin_client.post(f"{RULES}/{rule.pk}", data).status_code == 302
+    assert dirty(world.rahim) == dirty(world.karim) == {today}
+
+
+def test_deleting_a_department_rule_marks_only_that_department(admin_client, world):
+    today = local_today(world.company)
+    add_summary(world.rahim, today)
+    add_summary(world.karim, today)
+    rule = add_productivity_rule(world.company, "excel.exe", department=world.sales)
+    assert admin_client.post(f"{RULES}/{rule.pk}/delete").status_code == 302
+    assert dirty(world.karim) == {today} and dirty(world.rahim) == set()

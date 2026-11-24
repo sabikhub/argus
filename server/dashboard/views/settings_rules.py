@@ -14,9 +14,21 @@ from dashboard.services.recompute import RECOMPUTE_DAYS, mark_recent_days_dirty
 from dashboard.services.saving import save_unique
 
 
-def _changed(request, rule, op, **extra):
-    """After any change: recompute recent summaries, audit, and say when the numbers update."""
-    mark_recent_days_dirty(request.company)
+def _recompute(company, *department_ids):
+    """A company-wide rule (department None) touches everyone; department rules touch only their employees."""
+    if None in department_ids:
+        mark_recent_days_dirty(company)
+    else:
+        mark_recent_days_dirty(company, department_ids=set(department_ids))
+
+
+def _changed(request, rule, op, before_department=None, **extra):
+    """After any change: recompute recent summaries, audit, and say when the numbers update. An edit passes
+    the rule's department before the change too, since a rule moved between departments touches both."""
+    if op == "update":
+        _recompute(request.company, rule.department_id, before_department)
+    else:
+        _recompute(request.company, rule.department_id)
     audit(
         request, AuditLog.Action.SETTINGS_CHANGE, target=f"productivity_rule:{rule.pk}", section="productivity_rules",
         op=op, **rule_fields(rule), **extra,
@@ -50,7 +62,7 @@ def rule_edit(request, pk):
     before = rule_fields(rule)  # before binding: is_valid() copies the posted values onto the instance
     form = ProductivityRuleForm(request.company, request.POST or None, instance=rule)
     if request.method == "POST" and form.is_valid() and save_unique(form, "pattern", DUPLICATE) is not None:
-        _changed(request, rule, "update", before=before)
+        _changed(request, rule, "update", before_department=before["department"], before=before)
         return redirect("dashboard:settings_rules")
     return render(request, "dashboard/settings/rule_form.html", {"nav": "settings", "form": form, "rule": rule})
 
