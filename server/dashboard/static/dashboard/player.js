@@ -147,7 +147,11 @@
 
     function onMetadata() {
       applyRate(storedRate());
-      if (resumeAt > 0 && resumeAt <= video.duration) video.currentTime = resumeAt;
+      // A start point past the end of the file (the server's length can differ slightly) opens near the end
+      // instead of being dropped.
+      if (resumeAt > 0) {
+        video.currentTime = isFinite(video.duration) ? Math.min(resumeAt, Math.max(0, video.duration - 0.1)) : resumeAt;
+      }
       resumeAt = 0;
     }
 
@@ -187,6 +191,10 @@
     });
     // The presigned URL lives 5 minutes. If it expires mid-playback, ask the audited redirect for a fresh one
     // and carry on from the same moment.
+    // Playback is back: a later expiry gets the full retry budget again.
+    video.addEventListener("playing", function () {
+      retries = 0;
+    });
     video.addEventListener("error", function () {
       if (retries >= MAX_RETRIES) return;
       retries += 1;

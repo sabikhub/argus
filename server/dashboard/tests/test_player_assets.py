@@ -38,3 +38,14 @@ def test_player_script_handles_speed_seek_switch_and_auto_advance():
         "autoplay=1", "data-switch-start", "scrollLeft", '"error"', "data-events-url",
     ):
         assert needle in js, needle
+
+
+def test_player_resets_the_retry_budget_once_playback_resumes():
+    js = _static("dashboard/player.js")
+    assert 'video.addEventListener("playing", function () {\n      retries = 0;' in js
+
+
+def test_player_clamps_the_resume_point_inside_the_loaded_video():
+    js = _static("dashboard/player.js")
+    assert "Math.min(resumeAt, Math.max(0, video.duration - 0.1))" in js
+    assert "isFinite(video.duration)" in js.split("function onMetadata")[1].split("}")[0]
