@@ -1,0 +1,56 @@
+{% extends "dashboard/employees/detail_base.html" %}
+{% load i18n l10n argus_tags %}
+{% block tab %}
+<section class="card section" aria-labelledby="h-day">
+  <div class="page-head">
+    <h2 id="h-day">{% translate "Day timeline" %}</h2>
+    <span class="muted">{% blocktranslate trimmed with active=timeline.active_s|hm idle=timeline.idle_s|hm %}Active {{ active }} · Idle {{ idle }}{% endblocktranslate %}</span>
+  </div>
+  <div class="lane">
+    <span class="lane-label">{% translate "Activity" %}</span>
+    <div class="timeline" role="img" aria-label="{% translate 'Activity across the day, coloured by category' %}">
+      {% for s in timeline.active %}<span class="seg cat-{{ s.category }}" style="left: {{ s.left|unlocalize }}%; width: {{ s.width|unlocalize }}%" title="{{ s.start|time:'H:i' }}–{{ s.end|time:'H:i' }} · {{ s.app }}{% if s.title %} — {{ s.title }}{% endif %}"></span>{% endfor %}
+    </div>
+  </div>
+  <div class="lane">
+    <span class="lane-label">{% translate "Idle" %}</span>
+    <div class="timeline timeline-idle" role="img" aria-label="{% translate 'Idle time across the day' %}">
+      {% for s in timeline.idle %}<span class="seg cat-idle" style="left: {{ s.left|unlocalize }}%; width: {{ s.width|unlocalize }}%" title="{{ s.start|time:'H:i' }}–{{ s.end|time:'H:i' }}"></span>{% endfor %}
+    </div>
+  </div>
+  <div class="ticks" aria-hidden="true"><span>00</span><span>06</span><span>12</span><span>18</span><span>24</span></div>
+  <ul class="legend">
+    <li><span class="swatch cat-productive" aria-hidden="true"></span>{% translate "Productive" %}</li>
+    <li><span class="swatch cat-unproductive" aria-hidden="true"></span>{% translate "Unproductive" %}</li>
+    <li><span class="swatch cat-neutral" aria-hidden="true"></span>{% translate "Neutral" %}</li>
+    <li><span class="swatch cat-idle" aria-hidden="true"></span>{% translate "Idle" %}</li>
+  </ul>
+</section>
+{% if timeline.segments %}
+<details class="card section">
+  <summary>{% blocktranslate count n=timeline.segments|length %}{{ n }} event{% plural %}{{ n }} events{% endblocktranslate %}</summary>
+  <table class="table stack">
+    <thead>
+      <tr>
+        <th scope="col">{% translate "Time" %}</th>
+        <th scope="col">{% translate "App" %}</th>
+        <th scope="col">{% translate "Window or site" %}</th>
+        <th scope="col">{% translate "Category" %}</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for s in timeline.segments %}
+      <tr>
+        <td data-label="{% translate 'Time' %}">{{ s.start|time:"H:i" }}–{{ s.end|time:"H:i" }}</td>
+        <td data-label="{% translate 'App' %}">{{ s.app|default:"—" }}</td>
+        <td data-label="{% translate 'Window or site' %}">{{ s.domain|default:s.title|default:"—" }}</td>
+        <td data-label="{% translate 'Category' %}"><span class="badge"><span class="swatch cat-{{ s.category }}" aria-hidden="true"></span>{{ s.label }}</span></td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</details>
+{% else %}
+<p class="empty">{% translate "No activity recorded on this day." %}</p>
+{% endif %}
+{% endblock %}
