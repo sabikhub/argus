@@ -5,15 +5,20 @@
 <p><a class="back" href="{% url 'dashboard:superadmin' %}">‹ {% translate "Companies" %}</a></p>
 <div class="page-head"><h1>{% translate "Server health" %}</h1></div>
 <p class="muted">{% translate "Times in UTC." %}</p>
-{% if health.storage_ratio >= health.storage_alert_ratio %}
+{% if health.storage_ratio is not None and health.storage_ratio >= health.storage_alert_ratio %}
 <p class="notice warn">{% translate "Media storage is nearly full. Add disk space or shorten video retention." %}</p>
 {% endif %}
 <div class="stats section">
   <div class="card stat">
     <span class="label">{% translate "Media storage" %}</span>
+    {% if health.storage_used is None %}
+    <span class="value">{% translate "Not measured yet" %}</span>
+    <span class="muted">{% blocktranslate with cap=health.storage_capacity|filesizeformat %}of {{ cap }}. The storage check runs every hour.{% endblocktranslate %}</span>
+    {% else %}
     <span class="value">{{ health.storage_used|filesizeformat }}</span>
-    <span class="muted">{% blocktranslate with pct=health.storage_percent cap=health.storage_capacity|filesizeformat %}{{ pct }}% of {{ cap }}{% endblocktranslate %}</span>
+    <span class="muted">{% blocktranslate with pct=health.storage_percent cap=health.storage_capacity|filesizeformat at=health.storage_measured_at|date:"H:i" %}{{ pct }}% of {{ cap }}, measured at {{ at }}{% endblocktranslate %}</span>
     <span class="meter" aria-hidden="true"><span style="width: {{ health.storage_percent|unlocalize }}%"></span></span>
+    {% endif %}
   </div>
   <div class="card stat">
     <span class="label">{% translate "Database" %}</span>

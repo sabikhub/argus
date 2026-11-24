@@ -1,21 +1,23 @@
-"""Server health for the super-admin console. Cheap queries only: big tables use the planner's estimate."""
+"""Server health for the super-admin console. Cheap queries only: big tables use the planner's estimate, and
+media usage and the last rollup are what the storage watch and the rollup task left in the cache."""
 from dataclasses import dataclass
 from datetime import timedelta
 
 from django.conf import settings
+from django.core.cache import cache
 from django.db import connection
-from django.db.models import Max
 from django.utils import timezone
 
 from accounts.models import User
 from alerts.models import Alert
 from analytics.models import DailySummary
+from analytics.rollup import LAST_ROLLUP_CACHE_KEY
 from audit.models import AuditLog
 from capture.models import Screenshot, VideoSegment
 from companies.models import Company
 from devices.models import Device
 from monitoring.models import ActivityEvent, Employee, KeystrokeBlock, ScreenText, Session
-from ops.storage_watch import storage_used_bytes
+from ops.storage_watch import USAGE_CACHE_KEY
 
 COUNTED = (
     Company, User, Employee, Device, Session, ActivityEvent, Screenshot, VideoSegment, KeystrokeBlock, ScreenText,
@@ -63,19 +65,21 @@ def db_size_bytes():
 
 
 def server_health(now=None):
+    """storage_used, storage_ratio, storage_percent and storage_measured_at are None until the hourly storage
+    watch has run (and again if it has not run for a day)."""
     now = now or timezone.now()
-    used = storage_used_bytes()
-    capacity = settings.ARGUS_STORAGE_CAPACITY_BYTES
-    ratio = used / capacity if capacity else 0
+    usage = cache.get(USAGE_CACHE_KEY)
+    ratio = usage["ratio"] if usage else None
     return {
-        "storage_used": used,
-        "storage_capacity": capacity,
+        "storage_used": usage["used_bytes"] if usage else None,
+        "storage_measured_at": usage["at"] if usage else None,
+        "storage_capacity": settings.ARGUS_STORAGE_CAPACITY_BYTES,
         "storage_ratio": ratio,
-        "storage_percent": min(round(ratio * 100, 1), 100.0),
+        "storage_percent": None if ratio is None else min(round(ratio * 100, 1), 100.0),
         "storage_alert_ratio": settings.ARGUS_STORAGE_ALERT_RATIO,
         "db_size": db_size_bytes(),
         "tables": table_counts(),
-        "last_rollup": DailySummary.objects.aggregate(at=Max("updated_at"))["at"],
+        "last_rollup": cache.get(LAST_ROLLUP_CACHE_KEY),
         "devices_online": Device.objects.filter(revoked=False, status=Device.Status.ONLINE).count(),
         "devices_total": Device.objects.filter(revoked=False).count(),
         "alerts_unsent": Alert.objects.filter(notified_at__isnull=True, created_at__lt=now - UNSENT_AFTER).count(),

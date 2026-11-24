@@ -2,12 +2,17 @@ from django.conf import settings
 from django.core.cache import cache
 from django.core.mail import send_mail
 from django.db.models import Sum
+from django.utils import timezone
 
 from accounts.models import Role, User
 from capture.models import Screenshot, VideoSegment
 
 ALERT_CACHE_KEY = "argus:storage-alert-sent"
 ALERT_REPEAT_SECONDS = 6 * 3600
+# The last measurement, {used_bytes, ratio, at}, for the health page, which must not sum the media tables itself.
+# The watch runs hourly; after a day without a run the page says "not measured yet" again.
+USAGE_CACHE_KEY = "argus:storage-usage"
+USAGE_CACHE_SECONDS = 24 * 3600
 
 
 def storage_used_bytes():
@@ -22,6 +27,7 @@ def check_storage():
     """
     used = storage_used_bytes()
     ratio = used / settings.ARGUS_STORAGE_CAPACITY_BYTES
+    cache.set(USAGE_CACHE_KEY, {"used_bytes": used, "ratio": ratio, "at": timezone.now()}, USAGE_CACHE_SECONDS)
     if ratio < settings.ARGUS_STORAGE_ALERT_RATIO or cache.get(ALERT_CACHE_KEY):
         return ratio
     recipients = list(User.objects.filter(role=Role.SUPER_ADMIN, is_active=True).values_list("email", flat=True))

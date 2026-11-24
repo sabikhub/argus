@@ -2,13 +2,15 @@ from datetime import timedelta
 
 import pytest
 from django.core import mail
+from django.core.cache import cache
 from django.db import connection
 from django.test import Client
+from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 
 from accounts.models import Role, User
 from alerts.models import Alert
-from analytics.models import DailySummary
+from analytics.rollup import LAST_ROLLUP_CACHE_KEY
 from audit.models import AuditLog
 from companies.models import Company
 from dashboard.services import health as health_service
@@ -16,6 +18,7 @@ from dashboard.services.days import local_today
 from dashboard.services.health import server_health, table_counts
 from dashboard.services.superadmin import timezone_choices
 from dashboard.tests.helpers import add_alert, add_device, add_shot, add_summary, login_as
+from ops.storage_watch import check_storage
 
 pytestmark = pytest.mark.django_db
 CONSOLE = "/app/superadmin/"
@@ -90,10 +93,21 @@ def test_inviting_a_taken_email_shows_the_error(super_client, company, company_a
     assert r.status_code == 200 and "already has an Argus account" in r.content.decode()
 
 
-def test_server_health_numbers(world, settings):
+@pytest.fixture
+def private_cache(settings):
+    """The health page reads what the storage watch and the rollup left in the cache. Not the shared dev Redis."""
+    settings.CACHES = {"default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache", "LOCATION": "health"}}
+    cache.clear()
+    yield
+    cache.clear()
+
+
+def test_server_health_numbers(world, settings, private_cache):
     settings.ARGUS_STORAGE_CAPACITY_BYTES = 1000
     add_shot(world.rahim, timezone.now())  # 1000 bytes
-    add_summary(world.rahim, local_today(world.company))
+    check_storage()
+    finished = timezone.now()
+    cache.set(LAST_ROLLUP_CACHE_KEY, finished)
     late = add_alert(world.rahim)
     Alert.objects.filter(pk=late.pk).update(created_at=timezone.now() - timedelta(minutes=20))
     add_alert(world.rahim)  # just raised: the email still has 10 minutes
@@ -104,7 +118,7 @@ def test_server_health_numbers(world, settings):
     assert health["db_size"] > 0
     assert (health["devices_online"], health["devices_total"]) == (3, 3)
     assert health["alerts_unsent"] == 1
-    assert health["last_rollup"] == DailySummary.objects.get().updated_at
+    assert health["last_rollup"] == finished and health["storage_measured_at"] is not None
     counts = {c.table: c for c in health["tables"]}
     assert counts["monitoring_employee"].rows == 3 and not counts["monitoring_employee"].estimated
 
@@ -120,6 +134,22 @@ def test_big_tables_use_the_planner_estimate(company, monkeypatch):
 def test_the_health_page_renders(super_client):
     html = super_client.get("/app/superadmin/health").content.decode()
     assert "Server health" in html and "Database" in html and "Unsent alert emails" in html
+
+
+def test_the_health_page_says_when_nothing_is_measured_yet(super_client, private_cache):
+    html = super_client.get("/app/superadmin/health").content.decode()
+    assert "Not measured yet" in html and "Never" in html
+
+
+def test_the_health_page_runs_no_aggregate_over_big_tables(super_client, world, private_cache):
+    add_shot(world.rahim, timezone.now())
+    add_summary(world.rahim, local_today(world.company))
+    check_storage()
+    with CaptureQueriesContext(connection) as queries:
+        html = super_client.get("/app/superadmin/health").content.decode()
+    assert "1000 bytes" in html or "1000 bytes" in html
+    sql = [q["sql"].upper() for q in queries.captured_queries]
+    assert not [q for q in sql if "SUM(" in q or "MAX(" in q], sql
 
 
 def test_the_admin_console_is_in_the_sidebar_for_super_admins_only(super_client, company_admin):
