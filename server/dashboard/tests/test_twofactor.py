@@ -152,3 +152,23 @@ def test_admin_site_requires_second_factor(client):
 
 def test_admin_client_fixture_is_verified(admin_client):
     assert admin_client.get("/app/").status_code == 200
+
+
+def test_setup_needs_verify_when_only_backup_codes_exist(client, company_admin):
+    """A password-only session must not enrol a new authenticator over existing backup codes."""
+    issue_backup_codes(company_admin)
+    password_login(client, company_admin.email)
+    r = client.get(SETUP)
+    assert r.status_code == 302 and r.url.startswith(VERIFY)
+    assert not TOTPDevice.objects.filter(user=company_admin).exists()
+    r = client.post(SETUP, {"token": "123456"})
+    assert r.status_code == 302 and r.url.startswith(VERIFY)
+    assert not TOTPDevice.objects.filter(user=company_admin).exists()
+    assert not AuditLog.objects.filter(action=AuditLog.Action.OTP_SETUP).exists()
+
+
+def test_backup_code_session_may_then_enrol(client, company_admin):
+    codes = issue_backup_codes(company_admin)
+    password_login(client, company_admin.email)
+    assert client.post(VERIFY, {"token": codes[0]}).status_code == 302
+    assert client.get(SETUP).status_code == 200

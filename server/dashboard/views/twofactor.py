@@ -1,3 +1,5 @@
+from urllib.parse import urlencode
+
 import django_otp
 from django.shortcuts import redirect, render
 from django.urls import reverse
@@ -36,6 +38,9 @@ def _safe_next(request):
 def otp_setup(request):
     """QR code + manual key + confirm code. On success, shows the backup codes once."""
     user = request.user
+    if not user.is_verified() and user_has_device(user, confirmed=True):
+        # Any confirmed device (backup codes count) must be used first: a password alone never enrols a new one.
+        return redirect(f"{reverse('dashboard:otp_verify')}?{urlencode({'next': reverse('dashboard:otp_setup')})}")
     if TOTPDevice.objects.filter(user=user, confirmed=True).exists():
         return redirect("dashboard:overview")
     device = pending_totp_device(user)
