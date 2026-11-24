@@ -66,8 +66,8 @@ def test_csv_export_has_a_bom_a_header_and_is_audited(admin_client, world, compa
     r = admin_client.get(CSV + f"?from={day:%Y-%m-%d}&to={day:%Y-%m-%d}")
     assert r["Content-Disposition"] == f'attachment; filename="argus-productivity-{day:%Y%m%d}-{day:%Y%m%d}.csv"'
     lines = csv_text(r).splitlines()
-    assert lines[0].startswith("Employee,Employee ID,Productive (h)")
-    assert f"Rahim,{world.rahim.pk},1.5,0.0,0.0,0.0,1.5,100.0" in lines
+    assert lines[0].startswith('"Employee","Employee ID","Productive (h)"')
+    assert f'"Rahim","{world.rahim.pk}","1.5","0.0","0.0","0.0","1.5","100.0"' in lines
     row = AuditLog.objects.get(action=AuditLog.Action.REPORT_EXPORT)
     assert row.user == company_admin and row.company == world.company and row.target == "report:productivity"
     assert row.extra == {
@@ -79,8 +79,8 @@ def test_csv_export_escapes_formulas_from_captured_app_names(admin_client, world
     day = local_today(world.company) - timedelta(days=1)
     add_event(world.rahim, local(day, 10), local(day, 10, 15), app="=cmd|' /C calc'!A0", domain="")
     text = csv_text(admin_client.get(CSV + "?kind=apps"))
-    assert "'=cmd|' /C calc'!A0" in text
-    assert ",=cmd" not in text
+    assert "\"'=cmd|' /C calc'!A0\"" in text
+    assert '"=cmd' not in text
 
 
 def test_reports_are_in_the_sidebar_for_managers_too(client, make_user, world, company):

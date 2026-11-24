@@ -16,11 +16,12 @@ def test_plain_text_numbers_and_empty_cells_are_kept():
     assert safe_cell("a=b") == "a=b"
 
 
-def test_rows_start_with_a_bom_and_quote_commas_and_new_lines():
-    lines = list(csv_rows(["Name", "Note"], [["Rahim", "a, b"], ["=HYPERLINK(\"x\")", "two\nlines"]]))
-    assert lines[0] == BOM + "Name,Note\r\n"
-    assert lines[1] == 'Rahim,"a, b"\r\n'
+def test_rows_start_with_a_bom_and_quote_every_cell():
+    lines = list(csv_rows(["Name", "Note"], [["Rahim", "a, b"], ["=HYPERLINK(\"x\")", "two\nlines"], [None, 1.5]]))
+    assert lines[0] == BOM + '"Name","Note"\r\n'
+    assert lines[1] == '"Rahim","a, b"\r\n'
     assert lines[2] == "\"'=HYPERLINK(\"\"x\"\")\",\"two\nlines\"\r\n"
+    assert lines[3] == '"","1.5"\r\n'
 
 
 def test_response_streams_utf8_with_bom_as_an_attachment():
@@ -29,5 +30,5 @@ def test_response_streams_utf8_with_bom_as_an_attachment():
     assert response["Content-Type"] == "text/csv; charset=utf-8"
     assert response["Content-Disposition"] == 'attachment; filename="argus-test.csv"'
     body = b"".join(response.streaming_content)
-    assert body.startswith(b"\xef\xbb\xbfName\r\n")
-    assert body.decode("utf-8-sig") == "Name\r\nরহিম\r\n"
+    assert body.startswith(b'\xef\xbb\xbf"Name"\r\n')
+    assert body.decode("utf-8-sig") == '"Name"\r\n"রহিম"\r\n'

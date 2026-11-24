@@ -4,6 +4,7 @@
 - Every text cell is made safe against formula injection: app names, window titles and audit details can
   come from a monitored PC or another user, and a spreadsheet runs a cell that starts with = + - @ or a
   tab/CR as a formula. Such cells get a leading apostrophe. Numbers are written as numbers.
+- Every cell is quoted (csv.QUOTE_ALL), so no cell's own content decides where a field starts or ends.
 """
 import csv
 
@@ -31,7 +32,7 @@ class _Echo:
 
 def csv_rows(header, rows):
     """CSV lines as strings: the BOM and the header first, then one line per row."""
-    writer = csv.writer(_Echo())
+    writer = csv.writer(_Echo(), quoting=csv.QUOTE_ALL)
     yield BOM + writer.writerow([safe_cell(cell) for cell in header])
     for row in rows:
         yield writer.writerow([safe_cell(cell) for cell in row])

@@ -60,9 +60,9 @@ def test_csv_export_escapes_cells_and_is_audited(admin_client, world, company_ad
     log(world.company, AuditLog.Action.SEARCH, company_admin, target="=1+2", q="salary")
     r = admin_client.get(f"{AUDIT}/export.csv?action=search")
     lines = b"".join(r.streaming_content).decode("utf-8-sig").splitlines()
-    assert lines[0] == "Time,User,Action,Action code,Target,IP address,Details"
+    assert lines[0] == '"Time","User","Action","Action code","Target","IP address","Details"'
     assert len(lines) == 2
-    assert "admin@este.test,Searched captured text,search,'=1+2," in lines[1]
+    assert '"admin@este.test","Searched captured text","search","\'=1+2",' in lines[1]
     export = AuditLog.objects.get(action=AuditLog.Action.REPORT_EXPORT)
     assert export.user == company_admin and export.target == "report:audit"
     assert export.extra == {"format": "csv", "rows": 1, "filters": {"action": "search", "user": "", "from": "", "to": ""}}
