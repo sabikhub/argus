@@ -1,16 +1,22 @@
 import math
+from datetime import UTC, datetime
+from urllib.parse import urlencode
 from zoneinfo import ZoneInfo
 
 from django.http import Http404, JsonResponse
-from django.shortcuts import render
+from django.shortcuts import redirect, render
+from django.urls import reverse
 from django.views.decorators.http import require_GET
 
 from analytics.rollup import day_bounds
 from capture.models import VideoSegment
 from dashboard.scoping import get_scoped_or_404, scoped
-from dashboard.services.recordings import SPEEDS, build_player, seconds_between, segment_events
+from dashboard.services.recordings import SPEEDS, build_player, seconds_between, seek, segment_events
 from dashboard.views.employees import employee_or_404, tab_context
 from monitoring.models import ActivityEvent
+
+# 2100-01-01: anything later is not a real capture time.
+LATEST_INSTANT = 4102444800
 
 
 def _int(value):
@@ -68,3 +74,33 @@ def recording_events(request, pk):
             "events": segment_events(employee, segment, scoped(ActivityEvent.objects.all(), request)),
         }
     )
+
+
+def _instant(value):
+    """`?at=` as whole unix seconds, as an aware UTC datetime; None if missing, malformed or out of range."""
+    try:
+        seconds = int(value)
+    except (TypeError, ValueError):
+        return None
+    if not 0 <= seconds <= LATEST_INSTANT:
+        return None
+    return datetime.fromtimestamp(seconds, UTC)
+
+
+@require_GET
+def employee_seek(request, pk):
+    """Timeline click: a 302 to the recording covering `?at=`, or to that local day's recordings with a note."""
+    employee = employee_or_404(request, pk)
+    url = reverse("dashboard:employee_recordings", args=[employee.pk])
+    at = _instant(request.GET.get("at"))
+    if at is None:
+        return redirect(url)
+    segment_pk, offset = seek(
+        scoped(ActivityEvent.objects.filter(employee=employee), request),
+        scoped(VideoSegment.objects.filter(employee=employee), request),
+        at,
+    )
+    if segment_pk is None:
+        day = at.astimezone(ZoneInfo(request.company.timezone)).date()
+        return redirect(f"{url}?{urlencode({'date': day.isoformat(), 'missing': 1})}")
+    return redirect(f"{url}?{urlencode({'segment': segment_pk, 't': int(offset)})}")

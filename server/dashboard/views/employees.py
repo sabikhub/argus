@@ -52,6 +52,7 @@ def _detail(request, pk, tab):
 def employee_timeline(request, pk):
     employee, day, context = _detail(request, pk, "timeline")
     context["timeline"] = day_timeline(employee, scoped(ActivityEvent.objects.all(), request), day)
+    context["day_start"], context["day_end"] = day_bounds(day, request.company.timezone)
     return render(request, "dashboard/employees/timeline.html", context)
 
 

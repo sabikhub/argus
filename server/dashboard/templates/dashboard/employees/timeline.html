@@ -7,9 +7,9 @@
     <span class="muted">{% blocktranslate trimmed with active=timeline.active_s|hm idle=timeline.idle_s|hm %}Active {{ active }} · Idle {{ idle }}{% endblocktranslate %}</span>
   </div>
   <div class="lane">
-    <span class="lane-label">{% translate "Activity" %}</span>
-    <div class="timeline" role="img" aria-label="{% translate 'Activity across the day, coloured by category' %}">
-      {% for s in timeline.active %}<span class="seg cat-{{ s.category }}" style="left: {{ s.left|unlocalize }}%; width: {{ s.width|unlocalize }}%" title="{{ s.start|time:'H:i' }}–{{ s.end|time:'H:i' }} · {{ s.app }}{% if s.title %} — {{ s.title }}{% endif %}"></span>{% endfor %}
+    <span class="lane-label">{% translate "Activity" %} · <span class="muted">{% translate "click to watch" %}</span></span>
+    <div class="timeline timeline-seek" role="group" aria-label="{% translate 'Activity across the day, coloured by category. Choose a moment to watch its recording.' %}" data-seek-url="{% url 'dashboard:employee_seek' employee.pk %}" data-day-start="{{ day_start|date:'U' }}" data-day-end="{{ day_end|date:'U' }}">
+      {% for s in timeline.active %}<a class="seg cat-{{ s.category }}" style="left: {{ s.left|unlocalize }}%; width: {{ s.width|unlocalize }}%" href="{% url 'dashboard:employee_seek' employee.pk %}?at={{ s.start|date:'U' }}" tabindex="-1" title="{{ s.start|time:'H:i' }}–{{ s.end|time:'H:i' }} · {{ s.app }}{% if s.title %} — {{ s.title }}{% endif %}"></a>{% endfor %}
     </div>
   </div>
   <div class="lane">
@@ -36,6 +36,7 @@
         <th scope="col">{% translate "App" %}</th>
         <th scope="col">{% translate "Window or site" %}</th>
         <th scope="col">{% translate "Category" %}</th>
+        <th scope="col">{% translate "Recording" %}</th>
       </tr>
     </thead>
     <tbody>
@@ -45,6 +46,7 @@
         <td data-label="{% translate 'App' %}">{{ s.app|default:"—" }}</td>
         <td data-label="{% translate 'Window or site' %}">{{ s.domain|default:s.title|default:"—" }}</td>
         <td data-label="{% translate 'Category' %}"><span class="badge"><span class="swatch cat-{{ s.category }}" aria-hidden="true"></span>{{ s.label }}</span></td>
+        <td data-label="{% translate 'Recording' %}"><a class="cell-link" href="{% url 'dashboard:employee_seek' employee.pk %}?at={{ s.start|date:'U' }}">{% translate "Watch" %}</a></td>
       </tr>
       {% endfor %}
     </tbody>

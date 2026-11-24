@@ -243,3 +243,7 @@ details > summary { padding: 0.625rem 0; font-weight: 600; cursor: pointer; }
 .monitor-head { margin: 1rem 0 0.5rem; font-size: 0.9375rem; }
 .segments a[aria-current="true"] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
 .thumb-placeholder { display: block; aspect-ratio: 16 / 10; background: repeating-linear-gradient(135deg, var(--surface-2) 0 8px, var(--border) 8px 16px); }
+
+/* Plan 4b. Timeline: the activity bar is clickable (opens the recording at that moment). */
+.timeline-seek { cursor: pointer; }
+.timeline-seek .seg:hover { filter: brightness(1.15); }
