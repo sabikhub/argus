@@ -78,3 +78,15 @@ def s3(settings):
         if keys:
             storage.delete_keys(keys)
     client.delete_bucket(Bucket=bucket)
+
+
+@pytest.fixture
+def agent_session(company, device):
+    from django.utils import timezone
+
+    from monitoring.models import Session, WindowsAccount
+
+    wa = WindowsAccount.objects.create(company=company, sid="S-1-5-21-1-2-3-1001", username="rahim")
+    return Session.objects.create(
+        company=company, device=device, windows_account=wa, client_session_id=_uuid.uuid4(), started_at=timezone.now()
+    )
