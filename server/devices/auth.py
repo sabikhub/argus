@@ -62,7 +62,7 @@ class DeviceAuthentication(BaseAuthentication):
         # Compare as bytes: compare_digest raises TypeError on non-ASCII str input.
         if not hmac.compare_digest(expected.encode(), signature.encode("utf-8", "replace")):
             raise AuthenticationFailed(INVALID_CREDENTIALS)
-        Device.objects.filter(pk=device.pk).update(last_seen=timezone.now())
+        Device.objects.filter(pk=device.pk).update(last_seen=timezone.now(), status=Device.Status.ONLINE)
         return DeviceUser(device), device
 
     def authenticate_header(self, request):

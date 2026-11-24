@@ -88,3 +88,12 @@ def test_oversized_body_returns_413(agent, settings):
     settings.DATA_UPLOAD_MAX_MEMORY_SIZE = 1000
     r = agent.post("/api/agent/events", {"pad": "x" * 2000})
     assert r.status_code == 413
+
+
+def test_authenticated_request_marks_device_online(agent, device):
+    from devices.models import Device
+
+    assert device.status == Device.Status.OFFLINE
+    assert agent.get(URL).status_code == 200
+    device.refresh_from_db()
+    assert device.status == Device.Status.ONLINE and device.last_seen is not None

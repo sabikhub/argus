@@ -14,7 +14,9 @@ def ingest_events(request):
     s = BatchSerializer(data=request.data)
     s.is_valid(raise_exception=True)
     try:
-        received = ingest_batch(request.auth, s.validated_data["session"], s.validated_data["events"])
+        received = ingest_batch(
+            request.auth, s.validated_data["session"], s.validated_data["events"], health=s.validated_data.get("health")
+        )
     except SessionConflict:
         return Response(
             {"detail": "client_session_id already belongs to another Windows account."},

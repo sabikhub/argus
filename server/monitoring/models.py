@@ -127,3 +127,26 @@ class ScreenText(CapturedRow):
             models.Index(fields=["received_at"], name="screentext_received"),
             GinIndex(fields=["tsv"], name="screentext_tsv"),
         ]
+
+
+class TamperEvent(CapturedRow):
+    """Something tried to stop, blind or remove the agent. Reported by the agent itself."""
+
+    class Kind(models.TextChoices):
+        SERVICE_STOP_ATTEMPT = "service_stop_attempt", "Tried to stop the service"
+        HELPER_KILLED = "helper_killed", "Capture helper was killed"
+        UNINSTALL_ATTEMPT = "uninstall_attempt", "Uninstall attempt"
+        CLOCK_CHANGED = "clock_changed", "System clock changed"
+        CAPTURE_BLOCKED = "capture_blocked", "Screen capture blocked"
+        CONFIG_TAMPERED = "config_tampered", "Agent files or config changed"
+        OTHER = "other", "Other"
+
+    at = models.DateTimeField()
+    kind = models.CharField(max_length=32, choices=Kind.choices)
+    details = models.JSONField(default=dict, blank=True)
+
+    class Meta:
+        indexes = [
+            models.Index(fields=["employee", "at"], name="tamper_employee_at"),
+            models.Index(fields=["received_at"], name="tamper_received"),
+        ]
