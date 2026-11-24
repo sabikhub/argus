@@ -24,6 +24,7 @@ class AuditLog(models.Model):
         KEYSTROKES_VIEW = "keystrokes_view", _("Viewed keystrokes")
         SEARCH = "search", _("Searched captured text")
         ALERT_ACK = "alert_ack", _("Acknowledged an alert")
+        ALERT_VIEW = "alert_view", _("Viewed an alert with captured text")
         ALERT_RULE_CHANGE = "alert_rule_change", _("Changed an alert rule")
 
     company = models.ForeignKey(

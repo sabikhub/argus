@@ -164,3 +164,25 @@ def test_overview_alerts_link_to_their_detail(admin_client, world):
     alert = add_alert(world.rahim)
     html = admin_client.get("/app/").content.decode()
     assert f'<a class="cell-link" href="/app/alerts/{alert.pk}">Agent tampering</a>' in html
+
+
+@pytest.mark.parametrize("alert_type", [T.KEYWORD_KEYS, T.KEYWORD_SCREEN])
+def test_opening_an_alert_with_captured_text_is_audited(admin_client, company_admin, world, alert_type):
+    alert = add_alert(world.rahim, type=alert_type, details={"keywords": ["salary"], "snippet": "my salary is"})
+    assert admin_client.get(f"/app/alerts/{alert.pk}").status_code == 200
+    row = AuditLog.objects.get(action=AuditLog.Action.ALERT_VIEW)
+    assert row.user == company_admin and row.company == world.company and row.target == f"alert:{alert.pk}"
+    assert row.get_action_display() == "Viewed an alert with captured text"
+
+
+@pytest.mark.parametrize("alert_type", [T.TAMPER, T.DEVICE_OFFLINE, T.UNPRODUCTIVE_OVER])
+def test_opening_other_alerts_is_not_audited(admin_client, world, alert_type):
+    alert = add_alert(world.rahim, type=alert_type)
+    assert admin_client.get(f"/app/alerts/{alert.pk}").status_code == 200
+    assert not AuditLog.objects.exists()
+
+
+def test_a_foreign_alert_with_captured_text_is_404_and_not_audited(admin_client, world):
+    alert = add_alert(world.outsider, type=T.KEYWORD_KEYS, details={"snippet": "secret"})
+    assert admin_client.get(f"/app/alerts/{alert.pk}").status_code == 404
+    assert not AuditLog.objects.exists()

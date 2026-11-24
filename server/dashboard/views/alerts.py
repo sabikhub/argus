@@ -59,11 +59,18 @@ def alerts_bulk_ack(request):
     return redirect(f"{url}?{query}" if query else url)
 
 
+# Alert types whose details hold captured text (a snippet of what was typed or on screen).
+CAPTURED_TEXT_TYPES = (AlertRule.Type.KEYWORD_KEYS, AlertRule.Type.KEYWORD_SCREEN)
+
+
 @require_GET
 def alert_detail(request, pk):
+    """One alert. Opening a keyword alert shows captured text, so it writes an ALERT_VIEW audit row."""
     alert = get_scoped_or_404(
         Alert.objects.select_related("employee", "device", "rule", "acknowledged_by"), request, pk=pk
     )
+    if alert.type in CAPTURED_TEXT_TYPES:
+        audit(request, AuditLog.Action.ALERT_VIEW, target=f"alert:{alert.pk}", employee=alert.employee_id)
     context = {"nav": "alerts", "alert": alert, "facts": alert_facts(alert), "recording": recording_for(alert)}
     return render(request, "dashboard/alerts/detail.html", context)
 
