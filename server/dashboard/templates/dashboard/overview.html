@@ -6,7 +6,7 @@
   <h1>{% translate "Overview" %}</h1>
   <span class="muted">{{ today|date:"l, j F" }}</span>
 </div>
-<div id="overview-live" hx-get="{% url 'dashboard:overview_partial' %}" hx-trigger="every 30s" hx-swap="innerHTML">
+<div id="overview-live" hx-get="{% url 'dashboard:overview_partial' %}" hx-trigger="every 30s [document.visibilityState=='visible']" hx-swap="innerHTML">
   {% include "dashboard/partials/overview_body.html" %}
 </div>
 {% endblock %}

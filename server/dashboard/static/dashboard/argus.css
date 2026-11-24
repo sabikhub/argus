@@ -141,7 +141,9 @@ input[type="text"], input[type="email"], input[type="password"], input[type="dat
 /* Status dots, category swatches, badges */
 .dot { display: inline-block; flex: none; width: 0.625rem; height: 0.625rem; border-radius: 50%; background: var(--offline); }
 .dot-online { background: var(--online); }
-.dot-idle { background: var(--away); }
+.dot-idle { background: var(--idle); }
+/* Away (connected, no activity) is a ring, so it differs from idle by shape as well as colour. */
+.dot-away { background: transparent; box-shadow: inset 0 0 0 2px var(--away); }
 .cat-productive { --c: var(--productive); }
 .cat-unproductive { --c: var(--unproductive); }
 .cat-neutral { --c: var(--neutral); }

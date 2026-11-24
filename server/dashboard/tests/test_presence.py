@@ -3,7 +3,7 @@ from datetime import timedelta
 import pytest
 from django.utils import timezone
 
-from dashboard.services.presence import IDLE, OFFLINE, ONLINE, presence_for
+from dashboard.services.presence import AWAY, IDLE, OFFLINE, ONLINE, presence_for
 from dashboard.tests.helpers import add_event, make_employee
 
 pytestmark = pytest.mark.django_db
@@ -25,7 +25,7 @@ def test_status_and_current_app(world, company):
         ("Rahim", ONLINE, "excel.exe"),
         ("Karim", IDLE, "chrome.exe"),
         ("Asleep", OFFLINE, ""),
-        ("Quiet", ONLINE, ""),
+        ("Quiet", AWAY, ""),
     ]
     assert result[0].title == "Stock.xlsx"
     assert str(result[2].status_label) == "Offline"

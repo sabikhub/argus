@@ -37,7 +37,8 @@ def test_merged_top_apps(world):
 
 def test_durations_clip_to_the_day_and_skip_idle_and_blank(world):
     start, end = day_bounds(DAY, "Asia/Dhaka")
-    add_event(world.rahim, start - timedelta(minutes=30), start + timedelta(minutes=30), domain="youtube.com")
+    # Began before the day (events are at most 15 min long), so only 5 minutes count.
+    add_event(world.rahim, start - timedelta(minutes=10), start + timedelta(minutes=5), domain="youtube.com")
     add_event(world.rahim, start + timedelta(hours=9), start + timedelta(hours=10), domain="daraz.com.bd")
     add_event(world.karim, start + timedelta(hours=9), start + timedelta(hours=9, minutes=20), domain="youtube.com")
     add_event(world.karim, start + timedelta(hours=11), start + timedelta(hours=12), domain="youtube.com", idle=True)
@@ -47,11 +48,11 @@ def test_durations_clip_to_the_day_and_skip_idle_and_blank(world):
 
     domains = durations_by("domain", events, start, end)
     assert [(r.label, r.seconds) for r in domains] == [
-        ("daraz.com.bd", 3600), ("youtube.com", 3000), ("facebook.com", 600),
+        ("daraz.com.bd", 3600), ("youtube.com", 1500), ("facebook.com", 600),
     ]
     assert [r.label for r in durations_by("domain", events, start, end, limit=1)] == ["daraz.com.bd"]
     apps = durations_by("app", events, start, end)
-    assert [(r.label, r.seconds) for r in apps] == [("chrome.exe", 7200), ("excel.exe", 3600)]
+    assert [(r.label, r.seconds) for r in apps] == [("chrome.exe", 5700), ("excel.exe", 3600)]
     with pytest.raises(ValueError):
         durations_by("title", events, start, end)
 

@@ -23,6 +23,6 @@ def test_employee_rows_combine_presence_and_todays_summary(world):
     add_event(world.rahim, now - timedelta(minutes=1), now)
     rows = employee_rows([world.karim, world.rahim], DailySummary.objects.filter(date=today), now)
     assert [(r.employee.name, r.presence.status, r.active_s, r.productivity) for r in rows] == [
-        ("Karim", "online", 0, None),
+        ("Karim", "away", 0, None),
         ("Rahim", "online", 3600, 50.0),
     ]

@@ -121,6 +121,17 @@ def test_end_before_start_rejected(agent):
     assert agent.post(URL, batch).status_code == 400
 
 
+def test_activity_longer_than_the_maximum_is_rejected(agent, settings):
+    assert settings.ARGUS_MAX_ACTIVITY_SECONDS == 900
+    batch = make_batch()
+    batch["events"][0]["end"] = "2026-11-24T03:15:01Z"
+    r = agent.post(URL, batch)
+    assert r.status_code == 400 and "end" in str(r.data)
+    assert ActivityEvent.objects.count() == 0
+    batch["events"][0]["end"] = "2026-11-24T03:15:00Z"
+    assert agent.post(URL, batch).status_code in (200, 201)
+
+
 def test_requires_device_auth(db):
     assert APIClient().post(URL, make_batch(), format="json").status_code == 401
 

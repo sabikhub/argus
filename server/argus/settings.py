@@ -106,6 +106,10 @@ ARGUS_AGENT_CLOCK_SKEW_SECONDS = 300
 # Oldest capture an agent may still upload (matches the agent's offline queue horizon).
 ARGUS_MAX_BACKLOG_DAYS = 14
 ARGUS_MAX_EVENTS_PER_BATCH = 5000
+# Longest activity event accepted. The agent splits events at every batch flush (about 30 s) and never
+# sends one longer than this, so every "overlaps [A, B)" query can also bound start from below
+# (start >= A - this), which keeps the start index scan two-sided.
+ARGUS_MAX_ACTIVITY_SECONDS = 900
 # Agent batches can be large after an offline backlog; agents must keep each request under this size.
 DATA_UPLOAD_MAX_MEMORY_SIZE = 10 * 1024 * 1024
 

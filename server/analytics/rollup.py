@@ -8,6 +8,7 @@ from django.utils import timezone
 from analytics.classify import Classifier
 from analytics.models import DailySummary, DirtyDay
 from companies.models import Company
+from monitoring.activity import overlapping
 from monitoring.models import ActivityEvent, Employee
 
 TOP_APPS = 10
@@ -26,7 +27,7 @@ def rollup_employee_day(employee, day):
     totals = {"productive": 0, "unproductive": 0, "neutral": 0, "idle": 0}
     apps = Counter()
     first = last = None
-    events = ActivityEvent.objects.filter(employee=employee, start__lt=end, end__gt=start).only(
+    events = overlapping(ActivityEvent.objects.filter(employee=employee), start, end).only(
         "start", "end", "app", "domain", "idle"
     )
     for e in events.iterator():
@@ -88,7 +89,7 @@ def rollup_recent(now=None):
         for day in (today - timedelta(days=1), today):
             start, end = day_bounds(day, company.timezone)
             employee_ids = (
-                ActivityEvent.objects.filter(company=company, employee__isnull=False, start__lt=end, end__gt=start)
+                overlapping(ActivityEvent.objects.filter(company=company, employee__isnull=False), start, end)
                 .values_list("employee_id", flat=True)
                 .distinct()
             )

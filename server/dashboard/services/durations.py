@@ -3,6 +3,8 @@ from dataclasses import dataclass
 from django.db.models import DurationField, ExpressionWrapper, F, Sum, Value
 from django.db.models.functions import Greatest, Least
 
+from monitoring.activity import overlapping
+
 FIELDS = ("app", "domain")
 
 
@@ -32,7 +34,7 @@ def durations_by(field, events, start, end, limit=None):
         Least(F("end"), Value(end)) - Greatest(F("start"), Value(start)), output_field=DurationField()
     )
     rows = (
-        events.filter(idle=False, start__lt=end, end__gt=start)
+        overlapping(events.filter(idle=False), start, end)
         .exclude(**{field: ""})
         .values(field)
         .annotate(total=Sum(clipped))

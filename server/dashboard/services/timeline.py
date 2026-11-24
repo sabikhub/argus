@@ -5,6 +5,7 @@ from django.utils.translation import gettext_lazy as _
 
 from analytics.classify import Classifier
 from analytics.rollup import day_bounds
+from monitoring.activity import overlapping
 
 IDLE = "idle"
 CATEGORY_LABELS = {
@@ -85,7 +86,7 @@ def day_timeline(employee, events, day):
     """The employee's timeline for one company-local day. `events` must already be scoped."""
     start, end = day_bounds(day, employee.company.timezone)
     rows = (
-        events.filter(employee=employee, start__lt=end, end__gt=start)
+        overlapping(events.filter(employee=employee), start, end)
         .order_by("start")
         .only("start", "end", "app", "title", "domain", "idle")
     )

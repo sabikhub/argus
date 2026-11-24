@@ -90,7 +90,10 @@ class ActivityEvent(CapturedRow):
     idle = models.BooleanField(default=False)
 
     class Meta:
-        indexes = [models.Index(fields=["employee", "start"], name="activity_employee_start")]
+        indexes = [
+            models.Index(fields=["employee", "start"], name="activity_employee_start"),
+            models.Index(fields=["company", "start"], name="activity_company_start"),
+        ]
 
 
 class KeystrokeBlock(CapturedRow):

@@ -37,6 +37,15 @@ class ActivityInSerializer(_TimeRangeMixin, serializers.Serializer):
     url = serializers.CharField(max_length=2048, allow_blank=True, default="")
     idle = serializers.BooleanField(default=False)
 
+    def validate(self, attrs):
+        attrs = super().validate(attrs)
+        # Every overlap query relies on this bound (monitoring.activity.overlapping); the agent must split.
+        if (attrs["end"] - attrs["start"]).total_seconds() > settings.ARGUS_MAX_ACTIVITY_SECONDS:
+            raise serializers.ValidationError(
+                {"end": f"Activity events must not be longer than {settings.ARGUS_MAX_ACTIVITY_SECONDS} s; split them."}
+            )
+        return attrs
+
 
 class KeystrokesInSerializer(_TimeRangeMixin, serializers.Serializer):
     event_id = serializers.UUIDField()

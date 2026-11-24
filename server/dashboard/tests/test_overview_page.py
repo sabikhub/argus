@@ -34,7 +34,7 @@ def test_overview_shows_todays_numbers_for_the_company(admin_client, world, comp
     assert [a.dedupe_key for a in r.context["alerts"]] == ["a1"]
     html = r.content.decode()
     assert "2h 00m" in html and "Outsider" not in html
-    assert 'hx-get="/app/partials/overview"' in html and 'hx-trigger="every 30s"' in html
+    assert 'hx-get="/app/partials/overview"' in html and 'hx-trigger="every 30s [document.visibilityState==\'visible\']"' in html
     assert f'href="/app/employees/{world.rahim.pk}/"' in html
 
 
