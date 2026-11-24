@@ -1,0 +1,76 @@
+from django.conf import settings
+from rest_framework import serializers
+
+
+class SessionInSerializer(serializers.Serializer):
+    client_session_id = serializers.UUIDField()
+    sid = serializers.CharField(max_length=184)
+    username = serializers.CharField(max_length=256)
+    domain = serializers.CharField(max_length=256, allow_blank=True, default="")
+    started_at = serializers.DateTimeField()
+    ended_at = serializers.DateTimeField(required=False, allow_null=True)
+
+
+class _TimeRangeMixin:
+    def validate(self, attrs):
+        if attrs["end"] < attrs["start"]:
+            raise serializers.ValidationError({"end": "end must not be before start."})
+        return attrs
+
+
+class ActivityInSerializer(_TimeRangeMixin, serializers.Serializer):
+    event_id = serializers.UUIDField()
+    start = serializers.DateTimeField()
+    end = serializers.DateTimeField()
+    app = serializers.CharField(max_length=256)
+    title = serializers.CharField(max_length=1024, allow_blank=True, default="")
+    url = serializers.CharField(max_length=2048, allow_blank=True, default="")
+    idle = serializers.BooleanField(default=False)
+
+
+class KeystrokesInSerializer(_TimeRangeMixin, serializers.Serializer):
+    event_id = serializers.UUIDField()
+    start = serializers.DateTimeField()
+    end = serializers.DateTimeField()
+    app = serializers.CharField(max_length=256)
+    title = serializers.CharField(max_length=1024, allow_blank=True, default="")
+    url = serializers.CharField(max_length=2048, allow_blank=True, default="")
+    text = serializers.CharField(max_length=20000, trim_whitespace=False)
+
+
+class ScreenTextInSerializer(serializers.Serializer):
+    event_id = serializers.UUIDField()
+    captured_at = serializers.DateTimeField()
+    source = serializers.ChoiceField(choices=["screenshot", "video_frame"])
+    ref_id = serializers.CharField(max_length=128, allow_blank=True, default="")
+    text = serializers.CharField(max_length=50000, trim_whitespace=False)
+
+
+EVENT_SERIALIZERS = {
+    "activity": ActivityInSerializer,
+    "keystrokes": KeystrokesInSerializer,
+    "screen_text": ScreenTextInSerializer,
+}
+
+
+class BatchSerializer(serializers.Serializer):
+    session = SessionInSerializer()
+    events = serializers.ListField(
+        child=serializers.DictField(), allow_empty=True, max_length=settings.ARGUS_MAX_EVENTS_PER_BATCH
+    )
+
+    def validate_events(self, items):
+        validated, errors = [], {}
+        for index, item in enumerate(items):
+            serializer_cls = EVENT_SERIALIZERS.get(item.get("type"))
+            if serializer_cls is None:
+                errors[index] = {"type": ["Unknown event type."]}
+                continue
+            s = serializer_cls(data=item)
+            if s.is_valid():
+                validated.append((item["type"], s.validated_data))
+            else:
+                errors[index] = s.errors
+        if errors:
+            raise serializers.ValidationError(errors)
+        return validated

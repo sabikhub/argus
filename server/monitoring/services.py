@@ -1,6 +1,8 @@
+from urllib.parse import urlsplit
+
 from django.db import transaction
 
-from monitoring.models import ActivityEvent, KeystrokeBlock, ScreenText
+from monitoring.models import ActivityEvent, KeystrokeBlock, ScreenText, Session, WindowsAccount
 
 CAPTURED_MODELS = (ActivityEvent, KeystrokeBlock, ScreenText)
 
@@ -14,3 +16,50 @@ def map_windows_account(windows_account, employee):
         windows_account.save(update_fields=["employee"])
         for model in CAPTURED_MODELS:
             model.objects.filter(session__windows_account=windows_account).update(employee=employee)
+
+
+def domain_of(url: str) -> str:
+    if not url:
+        return ""
+    parsed = urlsplit(url if "://" in url else f"http://{url}")
+    return (parsed.hostname or "").lower()
+
+
+def ingest_batch(device, session_data, events):
+    """Store one validated agent batch. Duplicate event_ids are ignored, so retries are safe."""
+    company_id = device.company_id
+    with transaction.atomic():
+        wa, created = WindowsAccount.objects.get_or_create(
+            company_id=company_id,
+            sid=session_data["sid"],
+            defaults={"username": session_data["username"], "domain": session_data["domain"]},
+        )
+        if not created and (wa.username, wa.domain) != (session_data["username"], session_data["domain"]):
+            wa.username, wa.domain = session_data["username"], session_data["domain"]
+            wa.save(update_fields=["username", "domain"])
+
+        session, _ = Session.objects.get_or_create(
+            device=device,
+            client_session_id=session_data["client_session_id"],
+            defaults={"company_id": company_id, "windows_account": wa, "started_at": session_data["started_at"]},
+        )
+        ended_at = session_data.get("ended_at")
+        if ended_at and session.ended_at != ended_at:
+            session.ended_at = ended_at
+            session.save(update_fields=["ended_at"])
+
+        common = {"company_id": company_id, "session": session, "employee_id": wa.employee_id}
+        rows = {"activity": [], "keystrokes": [], "screen_text": []}
+        for kind, data in events:
+            if kind == "activity":
+                rows[kind].append(ActivityEvent(**common, **data, domain=domain_of(data["url"])))
+            elif kind == "keystrokes":
+                rows[kind].append(KeystrokeBlock(**common, **data))
+            else:
+                rows[kind].append(ScreenText(**common, **data))
+
+        ActivityEvent.objects.bulk_create(rows["activity"], ignore_conflicts=True)
+        KeystrokeBlock.objects.bulk_create(rows["keystrokes"], ignore_conflicts=True)
+        ScreenText.objects.bulk_create(rows["screen_text"], ignore_conflicts=True)
+
+    return {kind: len(items) for kind, items in rows.items()}
