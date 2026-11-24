@@ -2,6 +2,8 @@
 
 alerts.params.normalize_params stays the only validator of params; this module only shapes the input.
 """
+import re
+
 from django.core.exceptions import ValidationError
 
 from alerts.params import normalize_params
@@ -20,6 +22,11 @@ ALL_PARAM_FIELDS = ("minutes", "only_open_session", "kinds", "keywords")
 def lines(text):
     """The non-blank lines of a textarea, trimmed."""
     return [line.strip() for line in (text or "").splitlines() if line.strip()]
+
+
+def email_list(text):
+    """The addresses in a textarea, separated by commas, semicolons or new lines, trimmed."""
+    return [part.strip() for part in re.split(r"[,;\r\n]+", text or "") if part.strip()]
 
 
 def params_from_form(rule_type, cleaned):

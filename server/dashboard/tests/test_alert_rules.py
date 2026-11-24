@@ -141,3 +141,17 @@ def test_delete_asks_first(admin_client, world):
     with open(finders.find("dashboard/argus.js"), encoding="utf-8") as fh:
         js = fh.read()
     assert "data-confirm" in js and "window.confirm" in js
+
+
+@pytest.mark.parametrize(
+    "text, emails",
+    [
+        ("a@x.com, b@x.com", ["a@x.com", "b@x.com"]),
+        ("a@x.com;b@x.com\nC@x.com", ["a@x.com", "b@x.com", "c@x.com"]),
+        (" a@x.com ;\r\n\n, b@x.com,", ["a@x.com", "b@x.com"]),
+    ],
+)
+def test_notify_emails_split_on_commas_semicolons_and_new_lines(admin_client, world, text, emails):
+    data = {"name": "Words", "severity": "low", "active": "on", "keywords": "salary", "notify_emails": text}
+    assert admin_client.post(f"{NEW}?type=keyword_keys", data).status_code == 302
+    assert AlertRule.objects.get(company=world.company, name="Words").notify_emails == emails

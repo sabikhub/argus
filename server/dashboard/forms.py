@@ -6,7 +6,7 @@ from django.utils.translation import gettext_lazy as _
 from accounts.usernames import canonical_email
 from alerts.models import AlertRule, Severity
 from alerts.params import normalize_params
-from dashboard.services.alert_rules import ALL_PARAM_FIELDS, PARAM_FIELDS, lines, params_from_form
+from dashboard.services.alert_rules import ALL_PARAM_FIELDS, PARAM_FIELDS, email_list, params_from_form
 from monitoring.models import TamperEvent
 
 
@@ -46,7 +46,7 @@ class AlertRuleForm(forms.Form):
     )
     notify_emails = forms.CharField(
         label=_("Email alerts to"), required=False, widget=forms.Textarea(attrs={"rows": 3}),
-        help_text=_("One address per line. Leave empty to email every company admin."),
+        help_text=_("Separate addresses with commas or new lines. Leave empty to email every company admin."),
     )
     active = forms.BooleanField(label=_("Active"), required=False, initial=True)
 
@@ -67,7 +67,7 @@ class AlertRuleForm(forms.Form):
         except ValidationError as exc:
             self._attach(exc)
         try:
-            cleaned["emails"] = AlertRule._clean_emails(lines(cleaned.get("notify_emails")))
+            cleaned["emails"] = AlertRule._clean_emails(email_list(cleaned.get("notify_emails")))
         except ValidationError as exc:
             self.add_error("notify_emails", exc)
         return cleaned
