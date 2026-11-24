@@ -46,3 +46,21 @@ def test_admin_is_append_only(rf):
     assert not model_admin.has_add_permission(request)
     assert not model_admin.has_change_permission(request)
     assert not model_admin.has_delete_permission(request)
+
+
+def test_actor_names_the_user_when_the_request_has_none(rf, company):
+    """Setting a password from an emailed link: nobody is signed in, but we know who it is."""
+    member = User.objects.create_user("m@este.test", "pw-1234567!", role=Role.MANAGER, company=company)
+    request = rf.get("/")
+    request.user = AnonymousUser()
+    row = audit(request, AuditLog.Action.PASSWORD_SET, target=f"user:{member.pk}", actor=member)
+    assert row.user == member and row.company == company and row.extra == {}
+
+
+def test_company_argument_names_the_company_when_the_request_has_none(rf, company):
+    """The super-admin console runs with no company chosen; a row about one company still belongs to it."""
+    root = User.objects.create_superuser("root@nexity.test", "pw-1234567!")
+    request = rf.get("/")
+    request.user = root
+    row = audit(request, AuditLog.Action.COMPANY_CHANGE, target=f"company:{company.pk}", company=company, op="create")
+    assert row.user == root and row.company == company and row.extra == {"op": "create"}

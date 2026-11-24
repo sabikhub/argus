@@ -6,11 +6,13 @@ from django.utils import timezone
 from django_otp import DEVICE_ID_SESSION_KEY
 from django_otp.plugins.otp_totp.models import TOTPDevice
 
+from accounts.models import Role, User
 from alerts.models import Alert, AlertRule, Severity
-from analytics.models import DailySummary
+from analytics.models import Category, DailySummary, ProductivityRule
 from capture.models import Screenshot, VideoSegment
+from companies.models import Department
 from dashboard.services.twofactor import otp_required
-from devices.models import Device
+from devices.models import Device, EnrollmentToken
 from monitoring.models import ActivityEvent, Employee, KeystrokeBlock, ScreenText, Session, WindowsAccount
 
 PASSWORD = "Correct-Horse-Battery-9"
@@ -120,3 +122,43 @@ def add_rule(company, type=AlertRule.Type.KEYWORD_KEYS, name="Salary talk", **fi
     keyword_types = (AlertRule.Type.KEYWORD_KEYS, AlertRule.Type.KEYWORD_SCREEN)
     fields.setdefault("params", {"keywords": ["salary"]} if type in keyword_types else {})
     return AlertRule.objects.create(company=company, name=name, type=type, **fields)
+
+
+def make_staff(company, role=Role.MANAGER, email=None, departments=(), name=""):
+    """A dashboard user of `company` with PASSWORD, for code that cannot use the make_user fixture."""
+    user = User.objects.create_user(
+        email or f"u{uuid.uuid4().hex[:10]}@este.test", PASSWORD, role=role, company=company, name=name
+    )
+    if departments:
+        user.managed_departments.set(departments)
+    return user
+
+
+def add_device(company, hostname=None, **fields):
+    return Device.objects.create(
+        company=company, hostname=hostname or f"PC-{uuid.uuid4().hex[:6]}", os_version="Windows 11",
+        agent_version="0.1.0", **fields,
+    )
+
+
+def add_windows_account(company, username=None, employee=None):
+    return WindowsAccount.objects.create(
+        company=company, sid=f"S-1-5-21-{uuid.uuid4().int % 10**9}", username=username or f"user{uuid.uuid4().hex[:6]}",
+        employee=employee,
+    )
+
+
+def add_productivity_rule(company, pattern=None, match_type="app", category=Category.PRODUCTIVE, department=None):
+    return ProductivityRule.objects.create(
+        company=company, department=department, match_type=match_type,
+        pattern=pattern or f"app{uuid.uuid4().hex[:6]}.exe", category=category,
+    )
+
+
+def add_token(company, days=7, max_uses=10):
+    """An enrolment token (the raw value is thrown away)."""
+    return EnrollmentToken.issue(company, days=days, max_uses=max_uses)[0]
+
+
+def add_department(company, name=None):
+    return Department.objects.create(company=company, name=name or f"Dept {uuid.uuid4().hex[:6]}")

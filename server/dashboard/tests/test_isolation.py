@@ -6,7 +6,20 @@ from django.utils import timezone
 from accounts.models import Role
 from alerts.models import Alert
 from dashboard.scoping import SESSION_COMPANY_KEY
-from dashboard.tests.helpers import add_alert, add_rule, add_shot, add_video, login_as
+from dashboard.tests.helpers import (
+    add_alert,
+    add_department,
+    add_device,
+    add_productivity_rule,
+    add_rule,
+    add_shot,
+    add_token,
+    add_video,
+    add_windows_account,
+    login_as,
+    make_employee,
+    make_staff,
+)
 
 pytestmark = pytest.mark.django_db
 
@@ -53,37 +66,51 @@ OBJECT_URLS = {
     "dashboard:employee_keystrokes": ("get", employee_url("dashboard:employee_keystrokes"), 200),
     "dashboard:alert_detail": ("get", alert_url("dashboard:alert_detail"), 200),
     "dashboard:alert_ack": ("post", alert_url("dashboard:alert_ack"), 302),
-}
+}  # end OBJECT_URLS
 # Pages listing many employees (each shows employee names).
 LIST_URLS = [
-    "dashboard:overview", "dashboard:overview_partial", "dashboard:employees", "dashboard:search", "dashboard:alerts",
-]
-# Sign-in, 2FA and company switching are covered by test_auth, test_twofactor and test_tenant.
+    "dashboard:overview",
+    "dashboard:overview_partial",
+    "dashboard:employees",
+    "dashboard:search",
+    "dashboard:alerts",
+]  # end LIST_URLS
+# Sign-in, 2FA, company switching and passwords are covered by their own modules
+# (test_auth, test_twofactor, test_tenant, test_passwords).
 ACCOUNT_URLS = {
-    "dashboard:login", "dashboard:logout", "dashboard:otp_setup", "dashboard:otp_verify", "dashboard:switch_company",
-}
-# URLs with their own scoping tests at the end of this file.
+    "dashboard:login",
+    "dashboard:logout",
+    "dashboard:otp_setup",
+    "dashboard:otp_verify",
+    "dashboard:switch_company",
+}  # end ACCOUNT_URLS
 # URLs with their own scoping tests: bulk acknowledge is covered by test_alerts_pages.py
 # (test_bulk_acknowledge_touches_only_alerts_in_scope) and by the anonymous test at the end of this file.
-SPECIAL_URLS = {"dashboard:alerts_bulk_ack"}
+SPECIAL_URLS = {
+    "dashboard:alerts_bulk_ack",
+}  # end SPECIAL_URLS
 
 
-def rule_url(name):
-    """build(company) for a URL about a fresh alert rule of that company."""
-    return lambda company: reverse(name, args=[add_rule(company).pk])
+def admin_url(name, query=""):
+    """build(company) for an admin URL with no object argument."""
+    return lambda company: reverse(name) + query
 
 
-# Company-admin-only URLs: name -> (method, build(company) -> URL, status for an admin, about one rule?)
+def admin_object_url(name, make):
+    """build(company) for an admin URL about a fresh object that make(company) creates in that company."""
+    return lambda company: reverse(name, args=[make(company).pk])
+
+
+# Company-admin-only URLs: name -> (method, build(company) -> URL, status for an admin, about one object?)
+# "About one object" URLs are also checked against another company's object and for a super admin.
 ADMIN_URLS = {
-    "dashboard:alert_rules": ("get", lambda company: reverse("dashboard:alert_rules"), 200, False),
-    "dashboard:alert_rule_new": (
-        "get", lambda company: reverse("dashboard:alert_rule_new") + "?type=keyword_keys", 200, False,
-    ),
-    "dashboard:alert_rule_edit": ("get", rule_url("dashboard:alert_rule_edit"), 200, True),
-    "dashboard:alert_rule_toggle": ("post", rule_url("dashboard:alert_rule_toggle"), 302, True),
-    "dashboard:alert_rule_delete": ("post", rule_url("dashboard:alert_rule_delete"), 302, True),
-}
-RULE_URLS = [name for name, case in ADMIN_URLS.items() if case[3]]
+    "dashboard:alert_rules": ("get", admin_url("dashboard:alert_rules"), 200, False),
+    "dashboard:alert_rule_new": ("get", admin_url("dashboard:alert_rule_new", "?type=keyword_keys"), 200, False),
+    "dashboard:alert_rule_edit": ("get", admin_object_url("dashboard:alert_rule_edit", add_rule), 200, True),
+    "dashboard:alert_rule_toggle": ("post", admin_object_url("dashboard:alert_rule_toggle", add_rule), 302, True),
+    "dashboard:alert_rule_delete": ("post", admin_object_url("dashboard:alert_rule_delete", add_rule), 302, True),
+}  # end ADMIN_URLS
+ADMIN_OBJECT_URLS = [name for name, case in ADMIN_URLS.items() if case[3]]
 
 
 def admin_hit(client, name, company):
@@ -114,6 +141,12 @@ def manager_client(make_user, world, company):
     return login_as(client, make_user(Role.MANAGER, company, email="m@este.test", departments=[world.pharmacy]))
 
 
+def choose_company(client, company):
+    session = client.session
+    session[SESSION_COMPANY_KEY] = company.pk
+    session.save()
+
+
 def test_every_dashboard_url_is_in_this_suite():
     from dashboard.urls import urlpatterns
 
@@ -135,12 +168,9 @@ def test_manager_outside_their_departments_gets_404(make_user, world, company, n
 
 @pytest.mark.parametrize("name", list(OBJECT_URLS))
 def test_super_admin_sees_only_the_chosen_company(super_client, world, other_company, name):
-    session = super_client.session
-    session[SESSION_COMPANY_KEY] = world.company.pk
-    session.save()
+    choose_company(super_client, world.company)
     assert hit(super_client, name, world.outsider).status_code == 404
-    session[SESSION_COMPANY_KEY] = other_company.pk
-    session.save()
+    choose_company(super_client, other_company)
     assert hit(super_client, name, world.outsider).status_code == ok_status(name)
 
 
@@ -152,7 +182,10 @@ def test_list_pages_show_only_scoped_employees(admin_client, make_user, world, c
     assert "Rahim" in manager_html and "Karim" not in manager_html and "Outsider" not in manager_html
 
 
-@pytest.mark.parametrize("name", list(OBJECT_URLS) + LIST_URLS + ["dashboard:switch_company"])
+ANONYMOUS_PAGES = ["dashboard:switch_company"]  # end ANONYMOUS_PAGES
+
+
+@pytest.mark.parametrize("name", list(OBJECT_URLS) + LIST_URLS + ANONYMOUS_PAGES)
 def test_anonymous_is_sent_to_sign_in(client, world, name):
     r = hit(client, name, world.rahim) if name in OBJECT_URLS else client.get(reverse(name))
     assert r.status_code == 302 and r.url.startswith("/app/login?next=")
@@ -211,8 +244,8 @@ def test_admin_urls_work_for_admins(admin_client, world, name):
     assert admin_hit(admin_client, name, world.company).status_code == ADMIN_URLS[name][2]
 
 
-@pytest.mark.parametrize("name", RULE_URLS)
-def test_another_companys_rule_is_404(admin_client, world, other_company, name):
+@pytest.mark.parametrize("name", ADMIN_OBJECT_URLS)
+def test_another_companys_object_is_404(admin_client, world, other_company, name):
     assert admin_hit(admin_client, name, other_company).status_code == 404
 
 
@@ -221,14 +254,11 @@ def test_managers_get_404_on_admin_urls(make_user, world, company, name):
     assert admin_hit(manager_client(make_user, world, company), name, company).status_code == 404
 
 
-@pytest.mark.parametrize("name", RULE_URLS)
-def test_super_admin_edits_rules_only_in_the_chosen_company(super_client, world, other_company, name):
-    session = super_client.session
-    session[SESSION_COMPANY_KEY] = world.company.pk
-    session.save()
+@pytest.mark.parametrize("name", ADMIN_OBJECT_URLS)
+def test_super_admin_changes_only_the_chosen_company(super_client, world, other_company, name):
+    choose_company(super_client, world.company)
     assert admin_hit(super_client, name, other_company).status_code == 404
-    session[SESSION_COMPANY_KEY] = other_company.pk
-    session.save()
+    choose_company(super_client, other_company)
     assert admin_hit(super_client, name, other_company).status_code == ADMIN_URLS[name][2]
 
 

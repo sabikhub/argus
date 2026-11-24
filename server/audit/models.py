@@ -26,6 +26,19 @@ class AuditLog(models.Model):
         ALERT_ACK = "alert_ack", _("Acknowledged an alert")
         ALERT_VIEW = "alert_view", _("Viewed an alert with captured text")
         ALERT_RULE_CHANGE = "alert_rule_change", _("Changed an alert rule")
+        REPORT_EXPORT = "report_export", _("Exported a report")
+        SETTINGS_CHANGE = "settings_change", _("Changed company settings")
+        USER_INVITE = "user_invite", _("Invited a user")
+        USER_CHANGE = "user_change", _("Changed a user")
+        OTP_RESET = "otp_reset", _("Reset a user's two-factor sign-in")
+        DEVICE_REVOKE = "device_revoke", _("Revoked or restored a PC")
+        TOKEN_ISSUE = "token_issue", _("Issued an enrolment token")
+        TOKEN_REVOKE = "token_revoke", _("Revoked an enrolment token")
+        WINDOWS_ACCOUNT_MAP = "windows_account_map", _("Mapped a Windows account")
+        PASSWORD_CHANGE = "password_change", _("Changed own password")
+        PASSWORD_RESET_REQUEST = "password_reset_request", _("Asked for a password link")
+        PASSWORD_SET = "password_set", _("Set a password from an emailed link")
+        COMPANY_CHANGE = "company_change", _("Created or changed a company")
 
     company = models.ForeignKey(
         "companies.Company", null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
