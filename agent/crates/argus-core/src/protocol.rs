@@ -142,12 +142,42 @@ pub enum Event {
     Tamper(TamperEvent),
 }
 
+/// Server cap on events per batch (`settings.ARGUS_MAX_EVENTS_PER_BATCH`). A
+/// batch over this is a permanent 413/400, so the uploader must split first.
+pub const MAX_EVENTS_PER_BATCH: usize = 5000;
+
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
 pub struct EventBatch {
     pub session: SessionInfo,
     pub events: Vec<Event>,
     #[serde(skip_serializing_if = "Option::is_none", default)]
     pub health: Option<Map<String, Value>>,
+}
+
+impl EventBatch {
+    /// Split into batches of at most `max` events, all carrying the same
+    /// session; `health` rides only on the first part so it isn't double-counted.
+    /// An empty or already-small batch yields a single batch (a clone).
+    ///
+    /// This is the count guard for the server's per-batch event limit. It does
+    /// NOT bound the serialized body size: Plan 6's orchestrator must also keep
+    /// each batch under the 10 MB limit (a 413) by size, which a count split
+    /// alone cannot guarantee.
+    pub fn split_by_count(&self, max: usize) -> Vec<EventBatch> {
+        assert!(max >= 1, "batch event limit must be >= 1");
+        if self.events.len() <= max {
+            return vec![self.clone()];
+        }
+        self.events
+            .chunks(max)
+            .enumerate()
+            .map(|(i, chunk)| EventBatch {
+                session: self.session.clone(),
+                events: chunk.to_vec(),
+                health: if i == 0 { self.health.clone() } else { None },
+            })
+            .collect()
+    }
 }
 
 // ---- uploads ------------------------------------------------------------
@@ -300,6 +330,51 @@ mod tests {
         let produced: Value = serde_json::to_value(&parsed).unwrap();
         let expected: Value = serde_json::from_str(expected_json).unwrap();
         assert_eq!(produced, expected);
+    }
+
+    fn activity_ev(id: u128) -> Event {
+        Event::Activity(ActivityEvent {
+            event_id: Uuid::from_u128(id),
+            start: dt("2026-11-24T09:00:00Z"),
+            end: dt("2026-11-24T09:00:10Z"),
+            app: "a.exe".into(),
+            title: String::new(),
+            url: String::new(),
+            idle: false,
+        })
+    }
+
+    #[test]
+    fn split_by_count_bounds_each_batch_and_preserves_events() {
+        let mut health = Map::new();
+        health.insert("crashes".into(), Value::from(0));
+        let batch = EventBatch {
+            session: SessionInfo {
+                client_session_id: Uuid::nil(),
+                sid: "S-1".into(),
+                username: "alice".into(),
+                domain: String::new(),
+                started_at: dt("2026-11-24T09:00:00Z"),
+                ended_at: None,
+            },
+            events: (0..12).map(activity_ev).collect(),
+            health: Some(health),
+        };
+
+        let parts = batch.split_by_count(5);
+        assert_eq!(parts.len(), 3); // 5 + 5 + 2
+        assert!(parts.iter().all(|p| p.events.len() <= 5));
+        assert_eq!(parts.iter().map(|p| p.events.len()).sum::<usize>(), 12);
+        // Order preserved across the split.
+        assert_eq!(parts[0].events[0], activity_ev(0));
+        assert_eq!(parts[2].events[1], activity_ev(11));
+        // Health rides only on the first part; session preserved on all.
+        assert!(parts[0].health.is_some());
+        assert!(parts[1].health.is_none() && parts[2].health.is_none());
+        assert!(parts.iter().all(|p| p.session == batch.session));
+
+        // An already-small batch is returned whole.
+        assert_eq!(batch.split_by_count(MAX_EVENTS_PER_BATCH).len(), 1);
     }
 
     #[test]

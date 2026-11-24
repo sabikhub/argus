@@ -65,6 +65,19 @@ impl<T: HttpTransport, C: Clock, S: Sleeper> Client<T, C, S> {
     }
 
     /// Classify a response: 2xx -> Ok(body); 429/5xx -> Transient; other -> Server.
+    ///
+    /// Permanent 4xx (`CoreError::Server`) are NOT retried, by design. Some are
+    /// avoidable mistakes the Plan 6 orchestrator must not make, because the core
+    /// cannot silently wedge on them:
+    /// * 413 / 400 "batch too large": the orchestrator must keep every events
+    ///   batch under the server's 10 MB body and 5000-event limits
+    ///   (`EventBatch::split_by_count` is the count guard; size must also be
+    ///   bounded before send).
+    /// * 409 on upload-url "events not yet sent": the orchestrator must send a
+    ///   session's events before requesting upload-urls for that session.
+    ///
+    /// On a genuine permanent 4xx for an events batch, the orchestrator quarantines
+    /// the offending event via `Queue::quarantine_event` rather than looping forever.
     fn classify(resp: HttpResponse) -> Result<Vec<u8>, CoreError> {
         match resp.status {
             200..=299 => Ok(resp.body),
@@ -155,6 +168,10 @@ impl<T: HttpTransport, C: Clock, S: Sleeper> Client<T, C, S> {
         Ok(resp)
     }
 
+    /// Send one events batch. The caller (Plan 6 orchestrator) must have already
+    /// bounded `batch` to the server's limits — at most 5000 events (see
+    /// `EventBatch::split_by_count`) and under the 10 MB body limit — since an
+    /// over-size batch is a permanent 4xx/413 this transport does not retry.
     pub fn send_events(&self, batch: &EventBatch) -> Result<(), CoreError> {
         self.signed_json("POST", EVENTS_PATH, serde_json::to_vec(batch)?)?;
         Ok(())
@@ -182,6 +199,10 @@ impl<T: HttpTransport, C: Clock, S: Sleeper> Client<T, C, S> {
     }
 
     /// Heartbeat frame for the WS sink (Plan 6 delivers it over `/ws/agent`).
+    ///
+    /// WS frame parity (that the server consumer accepts these exact
+    /// `heartbeat` / `graceful_shutdown` shapes) can't be verified until the
+    /// Plan 6 server WS consumer exists; verify the field/`type` parity then.
     pub fn heartbeat(
         &self,
         sink: &dyn MessageSink,
