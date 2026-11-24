@@ -63,6 +63,8 @@ class Alert(TenantModel):
     severity = models.CharField(max_length=8, choices=Severity.choices)
     employee = models.ForeignKey("monitoring.Employee", null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
     device = models.ForeignKey("devices.Device", null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    # The Windows session the alert came from, so map_windows_account() can re-attribute `employee`.
+    session = models.ForeignKey("monitoring.Session", null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
     created_at = models.DateTimeField(default=timezone.now)
     # When the triggering thing happened (capture time); created_at is when we noticed.
     occurred_at = models.DateTimeField(default=timezone.now)

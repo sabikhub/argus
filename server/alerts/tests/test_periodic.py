@@ -112,3 +112,25 @@ def test_beat_schedule_has_alert_jobs():
 
     tasks = {e["task"] for e in app.conf.beat_schedule.values()}
     assert {"alerts.tasks.check_offline", "alerts.tasks.check_unproductive", "alerts.tasks.evaluate_recent"} <= tasks
+
+
+def test_offline_alert_records_open_session_and_follows_remap(agent_session, device, company):
+    from monitoring.services import map_windows_account
+
+    now = timezone.now()
+    go_quiet(device, 15, now)
+    engine.check_offline(now)
+    alert = Alert.objects.get()
+    assert alert.session_id == agent_session.pk and alert.employee is None
+    rahim = Employee.objects.create(company=company, name="Rahim")
+    map_windows_account(agent_session.windows_account, rahim)
+    alert.refresh_from_db()
+    assert alert.employee == rahim
+
+
+def test_offline_alert_without_open_session_has_no_session(device, company):
+    AlertRule.objects.filter(company=company, type="device_offline").update(params={"minutes": 10, "only_open_session": False})
+    now = timezone.now()
+    go_quiet(device, 15, now)
+    engine.check_offline(now)
+    assert Alert.objects.get().session_id is None

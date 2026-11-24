@@ -30,6 +30,9 @@ def map_windows_account(windows_account, employee):
         windows_account.save(update_fields=["employee"])
         for model in CAPTURED_MODELS:
             model.objects.filter(session__windows_account=windows_account).update(employee=employee)
+        from alerts.models import Alert  # local import: alerts imports monitoring
+
+        Alert.objects.filter(session__windows_account=windows_account).update(employee=employee)
 
         new_employee_id = employee.pk if employee is not None else None
         if old_employee_id != new_employee_id:

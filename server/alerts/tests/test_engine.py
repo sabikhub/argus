@@ -199,3 +199,39 @@ def test_repeated_tamper_kind_in_one_session_gives_one_alert(agent_session, comp
         f"tamper:{rule.pk}:{agent_session.pk}:capture_blocked:2026-11-24T03:00:00+00:00",
         f"tamper:{rule.pk}:{agent_session.pk}:helper_killed:2026-11-24T03:00:00+00:00",
     ]
+
+
+def test_alert_records_session_and_follows_windows_account_remap(agent_session, company):
+    from monitoring.services import map_windows_account
+
+    kw_rule(company, T.KEYWORD_SCREEN, ["salary"])
+    row = screen(agent_session, "salary", at=T0)
+    engine.evaluate_captured("screen_text", [str(row.event_id)])
+    alert = Alert.objects.get()
+    assert alert.session_id == agent_session.pk and alert.employee is None
+
+    rahim = Employee.objects.create(company=company, name="Rahim")
+    map_windows_account(agent_session.windows_account, rahim)
+    alert.refresh_from_db()
+    assert alert.employee == rahim
+
+    map_windows_account(agent_session.windows_account, None)
+    alert.refresh_from_db()
+    assert alert.employee is None
+
+
+def test_remap_leaves_other_accounts_alerts_alone(agent_session, company):
+    from monitoring.models import WindowsAccount
+    from monitoring.services import map_windows_account
+
+    karim = Employee.objects.create(company=company, name="Karim")
+    other_wa = WindowsAccount.objects.create(company=company, sid="S-1-5-21-9", username="karim", employee=karim)
+    other = Session.objects.create(
+        company=company, device=agent_session.device, windows_account=other_wa,
+        client_session_id=uuid.uuid4(), started_at=T0,
+    )
+    kw_rule(company, T.KEYWORD_SCREEN, ["salary"])
+    row = screen(other, "salary", at=T0, employee=karim)
+    engine.evaluate_captured("screen_text", [str(row.event_id)])
+    map_windows_account(agent_session.windows_account, Employee.objects.create(company=company, name="Rahim"))
+    assert Alert.objects.get().employee == karim

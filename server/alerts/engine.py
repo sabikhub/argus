@@ -58,7 +58,10 @@ def _queue_notification(alert_id):
     send_alert_notifications.delay(alert_id)
 
 
-def create_alert(rule, dedupe_key, *, occurred_at, employee_id=None, device_id=None, details=None, evidence_screenshot_id=None):
+def create_alert(
+    rule, dedupe_key, *, occurred_at, employee_id=None, device_id=None, session_id=None, details=None,
+    evidence_screenshot_id=None,
+):
     """Create the alert unless one with this dedupe_key exists. Returns the new Alert or None."""
     try:
         with transaction.atomic():
@@ -69,6 +72,7 @@ def create_alert(rule, dedupe_key, *, occurred_at, employee_id=None, device_id=N
                 severity=rule.severity,
                 employee_id=employee_id,
                 device_id=device_id,
+                session_id=session_id,
                 occurred_at=occurred_at,
                 details=details or {},
                 evidence_screenshot_id=evidence_screenshot_id,
@@ -133,6 +137,7 @@ def _evaluate_rows(kind, rows):
                 occurred_at=at,
                 employee_id=row.employee_id,
                 device_id=row.session.device_id,
+                session_id=row.session_id,
                 details=details,
                 evidence_screenshot_id=nearest_screenshot(row.session_id, at),
             )
@@ -196,6 +201,7 @@ def check_offline(now=None):
                 occurred_at=device.last_seen,
                 employee_id=latest.windows_account.employee_id if in_use else None,
                 device_id=device.pk,
+                session_id=latest.pk if in_use else None,
                 details={
                     "hostname": device.hostname,
                     "last_seen": device.last_seen.isoformat(),
