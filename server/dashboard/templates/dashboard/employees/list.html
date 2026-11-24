@@ -1,0 +1,22 @@
+{% extends "dashboard/app.html" %}
+{% load i18n %}
+{% block title %}{% translate "Employees" %} · Argus{% endblock %}
+{% block content %}
+<div class="page-head">
+  <h1>{% translate "Employees" %}</h1>
+  <form method="get" action="{% url 'dashboard:employees' %}"
+        hx-get="{% url 'dashboard:employees' %}" hx-trigger="change" hx-target="#employee-rows" hx-swap="innerHTML" hx-push-url="true">
+    <label class="visually-hidden" for="department">{% translate "Department" %}</label>
+    <select id="department" name="department">
+      <option value="">{% translate "All departments" %}</option>
+      {% for department in departments %}
+      <option value="{{ department.pk }}"{% if department.pk == selected_department %} selected{% endif %}>{{ department.name }}</option>
+      {% endfor %}
+    </select>
+    <noscript><button class="btn" type="submit">{% translate "Filter" %}</button></noscript>
+  </form>
+</div>
+<div id="employee-rows">
+  {% include "dashboard/employees/_rows.html" %}
+</div>
+{% endblock %}

@@ -15,6 +15,7 @@
     <a class="brand" href="{% url 'dashboard:overview' %}"><span class="brand-mark" aria-hidden="true">A</span>Argus</a>
     <nav class="nav" aria-label="{% translate 'Main' %}">
       <a href="{% url 'dashboard:overview' %}"{% if nav == "overview" %} aria-current="page"{% endif %}>{% translate "Overview" %}</a>
+      <a href="{% url 'dashboard:employees' %}"{% if nav == "employees" %} aria-current="page"{% endif %}>{% translate "Employees" %}</a>
     </nav>
     <div class="account">
       <span class="who">{{ request.user.email }}<br><span class="muted">{{ request.user.get_role_display }}</span></span>

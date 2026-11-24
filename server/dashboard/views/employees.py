@@ -2,14 +2,17 @@ from datetime import timedelta
 
 from django.shortcuts import render
 from django.utils import timezone
+from django.utils.cache import patch_vary_headers
 
+from analytics.models import DailySummary
 from analytics.rollup import day_bounds
 from audit.log import audit
 from audit.models import AuditLog
 from capture.models import Screenshot
-from dashboard.scoping import get_scoped_or_404, scoped
+from dashboard.scoping import departments_for, get_scoped_or_404, scoped
 from dashboard.services.days import local_today, parse_day
 from dashboard.services.durations import durations_by
+from dashboard.services.employees import employee_rows
 from dashboard.services.presence import presence_for
 from dashboard.services.timeline import day_timeline
 from monitoring.models import ActivityEvent, Employee
@@ -62,3 +65,34 @@ def employee_screenshots(request, pk):
         count=len(context["shots"]),
     )
     return render(request, "dashboard/employees/screenshots.html", context)
+
+
+def _department_id(value, departments):
+    """The chosen department id if the viewer may see it, else None (all departments)."""
+    try:
+        wanted = int(value)
+    except (TypeError, ValueError):
+        return None
+    return wanted if any(d.pk == wanted for d in departments) else None
+
+
+def employee_list(request):
+    now = timezone.now()
+    today = local_today(request.company, now)
+    departments = list(departments_for(request))
+    selected = _department_id(request.GET.get("department"), departments)
+    employees = scoped(Employee.objects.filter(active=True), request).select_related("department").order_by("name")
+    if selected is not None:
+        employees = employees.filter(department_id=selected)
+    context = {
+        "nav": "employees",
+        "departments": departments,
+        "selected_department": selected,
+        "rows": employee_rows(employees, scoped(DailySummary.objects.filter(date=today), request), now),
+    }
+    # htmx filter requests get only the rows; a history restore needs the whole page.
+    fragment = request.headers.get("HX-Request") and not request.headers.get("HX-History-Restore-Request")
+    template = "dashboard/employees/_rows.html" if fragment else "dashboard/employees/list.html"
+    response = render(request, template, context)
+    patch_vary_headers(response, ["HX-Request"])
+    return response
