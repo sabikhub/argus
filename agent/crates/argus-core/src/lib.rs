@@ -10,6 +10,7 @@ pub mod client;
 pub mod clock;
 pub mod config;
 pub mod crypto;
+mod durable;
 pub mod error;
 pub mod protocol;
 pub mod queue;

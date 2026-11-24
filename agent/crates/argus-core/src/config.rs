@@ -130,12 +130,10 @@ impl DeviceIdentity {
         }
     }
 
-    /// Atomic write: serialize to `<path>.tmp` then rename over `path`.
+    /// Atomic, durable write: serialize to `<path>.tmp`, fsync it, rename over
+    /// `path`, then fsync the directory so the identity survives power loss.
     pub fn save(&self, path: &Path) -> Result<(), CoreError> {
-        let tmp = path.with_extension("tmp");
-        std::fs::write(&tmp, serde_json::to_vec_pretty(self)?)?;
-        std::fs::rename(&tmp, path)?;
-        Ok(())
+        crate::durable::write_durable(path, &serde_json::to_vec_pretty(self)?, None)
     }
 }
 

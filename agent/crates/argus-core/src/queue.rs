@@ -135,10 +135,9 @@ impl Queue {
 
     fn write_record<T: Serialize>(dir: &Path, seq: u64, value: &T) -> Result<(), CoreError> {
         let path = dir.join(seq_name(seq));
-        let tmp = path.with_extension("tmp");
-        std::fs::write(&tmp, serde_json::to_vec(value)?)?;
-        std::fs::rename(&tmp, &path)?;
-        Ok(())
+        // Durable write: fsync the record and the directory so a "pushed"
+        // record cannot be lost or truncated on power loss.
+        crate::durable::write_durable(&path, &serde_json::to_vec(value)?, None)
     }
 
     /// Events are never dropped.
@@ -317,6 +316,24 @@ mod tests {
         // Stray tmp files are cleaned up on open.
         assert!(!stray_ev.exists(), "stray events/*.tmp must be removed");
         assert!(!stray_media.exists(), "stray media/*.tmp must be removed");
+    }
+
+    #[test]
+    fn pushed_event_is_durable_and_leaves_no_tmp() {
+        // The fsync itself (true power-loss survival) isn't unit-testable; we
+        // confirm the durable write path commits a complete, readable record
+        // and leaves no half-written `*.tmp` behind.
+        let dir = tempfile::tempdir().unwrap();
+        let mut q = Queue::open(dir.path(), DEFAULT_CAP_BYTES).unwrap();
+        q.push_event(&activity(7)).unwrap();
+        let reopened = Queue::open(dir.path(), DEFAULT_CAP_BYTES).unwrap();
+        assert_eq!(reopened.events().unwrap()[0].1, activity(7));
+        let leftover: Vec<_> = std::fs::read_dir(dir.path().join("events"))
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .filter(|e| e.path().extension().and_then(|x| x.to_str()) == Some("tmp"))
+            .collect();
+        assert!(leftover.is_empty(), "no *.tmp may remain after a push");
     }
 
     #[test]
