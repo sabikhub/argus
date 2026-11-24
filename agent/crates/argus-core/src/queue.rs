@@ -1,1 +1,373 @@
-// queue: implemented in a later task
+//! Durable on-disk FIFO queue. Events are never dropped; pending media is capped
+//! (default 2 GB) and dropped oldest-video-first, then oldest-screenshot, exactly
+//! as `docs/.../argus-phase1-design.md` §8 specifies.
+
+use std::path::{Path, PathBuf};
+
+use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
+use uuid::Uuid;
+
+use crate::error::CoreError;
+use crate::protocol::{Event, MediaKind, SessionInfo, UploadTrigger};
+
+pub const DEFAULT_CAP_BYTES: u64 = 2 * 1024 * 1024 * 1024;
+
+/// One queued event carries its session so the uploader can group a batch.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct QueuedEvent {
+    pub session: SessionInfo,
+    pub event: Event,
+}
+
+/// A captured media file awaiting the upload-url -> PUT -> upload-done flow.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct MediaDescriptor {
+    pub kind: MediaKind,
+    pub client_session_id: Uuid,
+    pub start: DateTime<Utc>,
+    #[serde(default)]
+    pub end: Option<DateTime<Utc>>,
+    pub monitor: u8,
+    pub size: u64,
+    pub sha256: String,
+    pub trigger: UploadTrigger,
+    /// Local file holding the bytes to upload.
+    pub file_path: PathBuf,
+}
+
+pub struct Queue {
+    events_dir: PathBuf,
+    media_dir: PathBuf,
+    cap_bytes: u64,
+    next_seq: u64,
+}
+
+fn seq_name(seq: u64) -> String {
+    format!("{seq:020}.json")
+}
+
+/// Highest sequence used across both dirs, so a single counter orders everything.
+fn scan_max_seq(dirs: &[&Path]) -> Result<u64, CoreError> {
+    let mut max = 0u64;
+    for dir in dirs {
+        if !dir.exists() {
+            continue;
+        }
+        for entry in std::fs::read_dir(dir)? {
+            let entry = entry?;
+            if let Some(stem) = entry.path().file_stem().and_then(|s| s.to_str()) {
+                if let Ok(n) = stem.parse::<u64>() {
+                    max = max.max(n);
+                }
+            }
+        }
+    }
+    Ok(max)
+}
+
+fn read_dir_sorted(dir: &Path) -> Result<Vec<(u64, PathBuf)>, CoreError> {
+    let mut out = Vec::new();
+    if dir.exists() {
+        for entry in std::fs::read_dir(dir)? {
+            let path = entry?.path();
+            if let Some(stem) = path.file_stem().and_then(|s| s.to_str()) {
+                if let Ok(n) = stem.parse::<u64>() {
+                    out.push((n, path));
+                }
+            }
+        }
+    }
+    out.sort_by_key(|(n, _)| *n);
+    Ok(out)
+}
+
+impl Queue {
+    pub fn open(root: &Path, cap_bytes: u64) -> Result<Self, CoreError> {
+        let events_dir = root.join("events");
+        let media_dir = root.join("media");
+        std::fs::create_dir_all(&events_dir)?;
+        std::fs::create_dir_all(&media_dir)?;
+        let next_seq = scan_max_seq(&[&events_dir, &media_dir])? + 1;
+        Ok(Queue {
+            events_dir,
+            media_dir,
+            cap_bytes,
+            next_seq,
+        })
+    }
+
+    fn take_seq(&mut self) -> u64 {
+        let s = self.next_seq;
+        self.next_seq += 1;
+        s
+    }
+
+    fn write_record<T: Serialize>(dir: &Path, seq: u64, value: &T) -> Result<(), CoreError> {
+        let path = dir.join(seq_name(seq));
+        let tmp = path.with_extension("tmp");
+        std::fs::write(&tmp, serde_json::to_vec(value)?)?;
+        std::fs::rename(&tmp, &path)?;
+        Ok(())
+    }
+
+    /// Events are never dropped.
+    pub fn push_event(&mut self, ev: &QueuedEvent) -> Result<(), CoreError> {
+        let seq = self.take_seq();
+        Self::write_record(&self.events_dir, seq, ev)
+    }
+
+    pub fn events(&self) -> Result<Vec<(u64, QueuedEvent)>, CoreError> {
+        let mut out = Vec::new();
+        for (seq, path) in read_dir_sorted(&self.events_dir)? {
+            out.push((seq, serde_json::from_slice(&std::fs::read(&path)?)?));
+        }
+        Ok(out)
+    }
+
+    /// Remove an event after it has been uploaded.
+    pub fn ack_event(&self, seq: u64) -> Result<(), CoreError> {
+        remove_if_exists(&self.events_dir.join(seq_name(seq)))
+    }
+
+    fn media_entries(&self) -> Result<Vec<(u64, MediaDescriptor)>, CoreError> {
+        let mut out = Vec::new();
+        for (seq, path) in read_dir_sorted(&self.media_dir)? {
+            out.push((seq, serde_json::from_slice(&std::fs::read(&path)?)?));
+        }
+        Ok(out)
+    }
+
+    pub fn media_pending(&self) -> Result<Vec<(u64, MediaDescriptor)>, CoreError> {
+        self.media_entries()
+    }
+
+    /// Total bytes of pending media (what the cap governs).
+    pub fn media_bytes(&self) -> Result<u64, CoreError> {
+        Ok(self.media_entries()?.iter().map(|(_, m)| m.size).sum())
+    }
+
+    /// Remove a media descriptor and its referenced file after successful upload.
+    pub fn ack_media(&self, seq: u64) -> Result<(), CoreError> {
+        if let Some(m) = self
+            .media_entries()?
+            .into_iter()
+            .find(|(s, _)| *s == seq)
+            .map(|(_, m)| m)
+        {
+            remove_if_exists(&m.file_path)?;
+        }
+        remove_if_exists(&self.media_dir.join(seq_name(seq)))
+    }
+
+    /// Enqueue a media descriptor, dropping oldest video then oldest screenshot to
+    /// stay within the cap. Returns the descriptors that were dropped (their files
+    /// already deleted). If the new descriptor alone exceeds the cap even after
+    /// dropping everything droppable, it is not stored and is returned as dropped.
+    pub fn push_media(
+        &mut self,
+        desc: &MediaDescriptor,
+    ) -> Result<Vec<MediaDescriptor>, CoreError> {
+        let mut dropped = Vec::new();
+        // Drop videos (oldest first), then screenshots (oldest first), until it fits.
+        for pass in [MediaKind::Video, MediaKind::Screenshot] {
+            while self.media_bytes()? + desc.size > self.cap_bytes {
+                let victim = self
+                    .media_entries()?
+                    .into_iter()
+                    .filter(|(_, m)| m.kind == pass)
+                    .min_by_key(|(s, _)| *s);
+                match victim {
+                    Some((seq, m)) => {
+                        remove_if_exists(&m.file_path)?;
+                        remove_if_exists(&self.media_dir.join(seq_name(seq)))?;
+                        dropped.push(m);
+                    }
+                    None => break,
+                }
+            }
+        }
+        if self.media_bytes()? + desc.size > self.cap_bytes {
+            // Still does not fit (single file larger than cap): refuse to store it.
+            dropped.push(desc.clone());
+            return Ok(dropped);
+        }
+        let seq = self.take_seq();
+        Self::write_record(&self.media_dir, seq, desc)?;
+        Ok(dropped)
+    }
+}
+
+fn remove_if_exists(path: &Path) -> Result<(), CoreError> {
+    match std::fs::remove_file(path) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(e.into()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::protocol::{ActivityEvent, Event, SessionInfo};
+    use chrono::{DateTime, Utc};
+    use std::path::Path;
+    use uuid::Uuid;
+
+    fn dt(s: &str) -> DateTime<Utc> {
+        s.parse().unwrap()
+    }
+
+    fn session() -> SessionInfo {
+        SessionInfo {
+            client_session_id: Uuid::nil(),
+            sid: "S-1".into(),
+            username: "alice".into(),
+            domain: String::new(),
+            started_at: dt("2026-11-24T09:00:00Z"),
+            ended_at: None,
+        }
+    }
+
+    fn activity(id: u128) -> QueuedEvent {
+        QueuedEvent {
+            session: session(),
+            event: Event::Activity(ActivityEvent {
+                event_id: Uuid::from_u128(id),
+                start: dt("2026-11-24T09:00:00Z"),
+                end: dt("2026-11-24T09:00:10Z"),
+                app: "a.exe".into(),
+                title: String::new(),
+                url: String::new(),
+                idle: false,
+            }),
+        }
+    }
+
+    /// Create a media descriptor whose backing file exists on disk.
+    fn media(dir: &Path, kind: MediaKind, size: u64, tag: &str) -> MediaDescriptor {
+        let file_path = dir.join(format!("{tag}.bin"));
+        std::fs::write(&file_path, vec![0u8; 1]).unwrap();
+        MediaDescriptor {
+            kind,
+            client_session_id: Uuid::nil(),
+            start: dt("2026-11-24T09:00:00Z"),
+            end: None,
+            monitor: 0,
+            size,
+            sha256: "0".repeat(64),
+            trigger: UploadTrigger::Interval,
+            file_path,
+        }
+    }
+
+    #[test]
+    fn events_are_fifo_and_survive_reopen() {
+        let dir = tempfile::tempdir().unwrap();
+        {
+            let mut q = Queue::open(dir.path(), DEFAULT_CAP_BYTES).unwrap();
+            q.push_event(&activity(1)).unwrap();
+            q.push_event(&activity(2)).unwrap();
+        }
+        let q = Queue::open(dir.path(), DEFAULT_CAP_BYTES).unwrap();
+        let evs = q.events().unwrap();
+        assert_eq!(evs.len(), 2);
+        assert_eq!(evs[0].1, activity(1));
+        assert_eq!(evs[1].1, activity(2));
+    }
+
+    #[test]
+    fn ack_event_removes_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut q = Queue::open(dir.path(), DEFAULT_CAP_BYTES).unwrap();
+        q.push_event(&activity(1)).unwrap();
+        let seq = q.events().unwrap()[0].0;
+        q.ack_event(seq).unwrap();
+        assert!(q.events().unwrap().is_empty());
+    }
+
+    #[test]
+    fn media_drops_oldest_video_before_any_screenshot() {
+        let files = tempfile::tempdir().unwrap();
+        let qdir = tempfile::tempdir().unwrap();
+        let mut q = Queue::open(qdir.path(), 1000).unwrap();
+
+        q.push_media(&media(files.path(), MediaKind::Video, 500, "v1"))
+            .unwrap();
+        q.push_media(&media(files.path(), MediaKind::Screenshot, 400, "s1"))
+            .unwrap();
+        // 900 used; adding a 400 video needs 300 freed -> drop oldest VIDEO (v1=500).
+        let dropped = q
+            .push_media(&media(files.path(), MediaKind::Video, 400, "v2"))
+            .unwrap();
+        assert_eq!(dropped.len(), 1);
+        assert_eq!(dropped[0].kind, MediaKind::Video);
+        assert_eq!(dropped[0].size, 500);
+
+        // Pending now: s1 (400) + v2 (400) = 800. The screenshot was kept.
+        let pending: Vec<_> = q
+            .media_pending()
+            .unwrap()
+            .into_iter()
+            .map(|(_, m)| m)
+            .collect();
+        assert_eq!(q.media_bytes().unwrap(), 800);
+        assert!(pending
+            .iter()
+            .any(|m| m.kind == MediaKind::Screenshot && m.size == 400));
+    }
+
+    #[test]
+    fn media_drops_screenshot_only_when_no_video_left() {
+        let files = tempfile::tempdir().unwrap();
+        let qdir = tempfile::tempdir().unwrap();
+        let mut q = Queue::open(qdir.path(), 1000).unwrap();
+
+        q.push_media(&media(files.path(), MediaKind::Screenshot, 500, "s1"))
+            .unwrap();
+        q.push_media(&media(files.path(), MediaKind::Screenshot, 400, "s2"))
+            .unwrap();
+        // 900 used, no videos; adding 400 screenshot -> drop oldest SCREENSHOT (s1).
+        let dropped = q
+            .push_media(&media(files.path(), MediaKind::Screenshot, 400, "s3"))
+            .unwrap();
+        assert_eq!(dropped.len(), 1);
+        assert_eq!(dropped[0].kind, MediaKind::Screenshot);
+        assert_eq!(dropped[0].size, 500);
+        assert_eq!(q.media_bytes().unwrap(), 800);
+    }
+
+    #[test]
+    fn dropped_media_files_are_deleted_from_disk() {
+        let files = tempfile::tempdir().unwrap();
+        let qdir = tempfile::tempdir().unwrap();
+        let mut q = Queue::open(qdir.path(), 1000).unwrap();
+        let v1 = media(files.path(), MediaKind::Video, 900, "v1");
+        let v1_path = v1.file_path.clone();
+        q.push_media(&v1).unwrap();
+        q.push_media(&media(files.path(), MediaKind::Video, 900, "v2"))
+            .unwrap();
+        assert!(
+            !v1_path.exists(),
+            "dropped media file must be deleted to reclaim space"
+        );
+    }
+
+    #[test]
+    fn events_never_dropped_even_under_media_pressure() {
+        let files = tempfile::tempdir().unwrap();
+        let qdir = tempfile::tempdir().unwrap();
+        let mut q = Queue::open(qdir.path(), 1000).unwrap();
+        q.push_event(&activity(1)).unwrap();
+        for i in 0..5 {
+            q.push_media(&media(
+                files.path(),
+                MediaKind::Video,
+                900,
+                &format!("v{i}"),
+            ))
+            .unwrap();
+        }
+        assert_eq!(q.events().unwrap().len(), 1, "events are never dropped");
+    }
+}
