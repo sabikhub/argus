@@ -33,7 +33,7 @@
 | Identity | Windows user account (`DOMAIN\user` or local user), mapped to an Employee by the admin |
 | Roles | super_admin (Nexity), company_admin, manager (sees only assigned employees) |
 | Agent language | Rust |
-| Backend | Django 5 + DRF + Channels, PostgreSQL 16, Redis + Celery, MinIO, coturn, Caddy, Docker Compose |
+| Backend | Django 5 + DRF + Channels, PostgreSQL 16, Redis + Celery, SeaweedFS (S3 API), coturn, Caddy, Docker Compose |
 | Dashboard | Django templates + HTMX + Alpine.js + Tailwind. Mobile-responsive on every screen |
 | Tenancy | Shared database with a `company_id` foreign key on every table, enforced by a tenant-scoped manager/mixin |
 
@@ -45,7 +45,7 @@ argus-svc (Windows service, LocalSystem)  --HTTPS-->  Caddy
   watchdog, encrypted queue, uploader      <--WSS-->    ├─ Django API (DRF)  ── PostgreSQL
   config, enrolment, self-update                        ├─ Django Channels (agent + dashboard WS)
       ▲ named pipe                                      ├─ Celery workers + beat ── Redis
-argus-session (per user session, hidden)  --WebRTC-->  ├─ MinIO (video, screenshots)
+argus-session (per user session, hidden)  --WebRTC-->  ├─ SeaweedFS (S3 API) (video, screenshots)
   activity, URL, idle, screenshots,                     └─ coturn (TURN for live view)
   video, OCR, keystrokes
 ```
@@ -60,7 +60,7 @@ argus-session (per user session, hidden)  --WebRTC-->  ├─ MinIO (video, scre
 2. The service writes everything to a local encrypted queue (SQLite + files, AES-256-GCM, key protected with DPAPI machine scope).
 3. Uploader:
    - Events go in batches every 30 s to `POST /api/agent/events` (gzip JSON).
-   - Each file (screenshot, video segment) uses: `POST /api/agent/upload-url` → PUT to the MinIO presigned URL → `POST /api/agent/upload-done`.
+   - Each file (screenshot, video segment) uses: `POST /api/agent/upload-url` → PUT to the SeaweedFS (S3 API) presigned URL → `POST /api/agent/upload-done`.
 4. A permanent WSS connection `/ws/agent` carries:
    - Heartbeat every 30 s, with a health report
    - Config push
@@ -140,7 +140,7 @@ argus-session (per user session, hidden)  --WebRTC-->  ├─ MinIO (video, scre
 - **Session:** `device`, `windows_account`, `started_at`, `ended_at`
 - **ActivityEvent:**
   - `session`, `employee`, `start`, `end`, `app`, `title`, `url`, `domain`, `idle` (bool)
-  - (monthly partitioning added in Plan 2 together with retention)
+  - (no partitioning: unique event_id must stay global; retention uses batched deletes)
   - Index on (`employee`, `start`)
 - **Screenshot:** `session`, `employee`, `taken_at`, `monitor`, `object_key`, `size`, `trigger`
 - **VideoSegment:** `session`, `employee`, `start`, `end`, `monitor`, `object_key`, `size`, `thumb_key`
@@ -181,8 +181,8 @@ argus-session (per user session, hidden)  --WebRTC-->  ├─ MinIO (video, scre
 - `WS /ws/dashboard` for presence and alert push.
 
 ### 5.4 Background jobs (Celery beat)
-- `rollup_today` every 10 min; `rollup_final` at 00:30 in each company's time zone
-- `retention_purge` nightly: delete expired MinIO objects and rows, drop old partitions
+- `rollup_recent` every 10 min: recompute today and yesterday (company-local days) for employees with activity.
+- `retention_purge` nightly: delete expired SeaweedFS (S3 API) objects and rows in batches
 - `make_video_thumbs` on upload-done (ffmpeg grabs the first frame)
 - `evaluate_alerts` on ingest (keyword rules), plus `check_offline` every 2 min
 - `storage_watch` hourly: alert super-admin when the disk is over 85%
@@ -219,7 +219,7 @@ UI language is English; strings are wrapped for i18n so Bangla can be added late
 
 ## 7. Security
 - TLS everywhere through Caddy and Let's Encrypt. HSTS.
-- MinIO server-side encryption (SSE-S3 with KMS key). The bucket is private, and objects are served only through signed URLs that last 5 min.
+- SeaweedFS stores volume data encrypted (-filer.encryptVolumeData); the bucket is private and objects are served only through 5-min presigned URLs.
 - Device keys are derived from a server secret (never stored); revocation via Device.revoked. Enrolment tokens expire (7 days default) and can be revoked.
 - 2FA (TOTP) is required for company_admin and super_admin.
 - Login rate limit with `django-axes`. Secure, HttpOnly, SameSite=Lax cookies.
@@ -248,7 +248,7 @@ UI language is English; strings are wrapped for i18n so Bangla can be added late
   - API auth (HMAC, timestamp skew)
   - tenant isolation
   - manager scoping
-  - upload flow against MinIO in Docker
+  - upload flow against SeaweedFS (S3 API) in Docker
   - rollups, retention, alerts, search
 - **End-to-end:** a Windows VM enrolled against a staging VPS for 24 h. Verify timeline, video playback, search hit, live view, lock, offline alert and the email alert.
 
