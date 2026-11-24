@@ -8,6 +8,9 @@ from dashboard.access import company_admin_only
 # (URL name, title, one line about it). Each settings section adds itself here.
 SECTIONS = [
     ("dashboard:settings_rules", _("Productivity rules"), _("Which apps and websites count as productive or unproductive.")),
+    ("dashboard:settings_capture", _("Capture and privacy"), _("Screenshots, video, private apps and sites, stealth mode.")),
+    ("dashboard:settings_retention", _("Retention"), _("How long recordings and other data are kept.")),
+    ("dashboard:settings_uninstall", _("Uninstall password"), _("The password needed to remove Argus from a PC.")),
 ]  # end SECTIONS
 
 

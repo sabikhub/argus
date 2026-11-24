@@ -1,0 +1,14 @@
+{% extends "dashboard/app.html" %}
+{% load i18n %}
+{% block title %}{% translate "Uninstall password" %} · Argus{% endblock %}
+{% block content %}
+{% include "dashboard/settings/_back.html" %}
+<div class="page-head"><h1>{% translate "Uninstall password" %}</h1></div>
+<p>{% if is_set %}{% translate "A password is set. Saving a new one replaces it." %}{% else %}{% translate "No password is set yet." %}{% endif %}</p>
+<p class="notice warn">{% translate "Removing Argus from a PC asks for this password. Every PC keeps a scrambled (hashed) copy so it can check the password without the internet, and with enough effort a weak password can be guessed from that copy. Use at least 10 characters, ideally four or more words, and do not use it anywhere else." %}</p>
+<form class="card section settings-form" method="post" novalidate>
+  {% csrf_token %}
+  {% include "dashboard/partials/form_fields.html" %}
+  <div class="form-actions"><button class="btn btn-primary" type="submit">{% translate "Save password" %}</button></div>
+</form>
+{% endblock %}

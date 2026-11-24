@@ -118,6 +118,9 @@ ADMIN_URLS = {
     "dashboard:settings_rule_delete": (
         "post", admin_object_url("dashboard:settings_rule_delete", add_productivity_rule), 302, True,
     ),
+    "dashboard:settings_capture": ("get", admin_url("dashboard:settings_capture"), 200, False),
+    "dashboard:settings_retention": ("get", admin_url("dashboard:settings_retention"), 200, False),
+    "dashboard:settings_uninstall": ("get", admin_url("dashboard:settings_uninstall"), 200, False),
 }  # end ADMIN_URLS
 ADMIN_OBJECT_URLS = [name for name, case in ADMIN_URLS.items() if case[3]]
 
