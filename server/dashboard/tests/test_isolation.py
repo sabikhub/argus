@@ -104,6 +104,25 @@ def test_media_open_form_is_scoped_too(admin_client, client, make_user, world, c
     assert AuditLog.objects.filter(action=AuditLog.Action.SCREENSHOT_VIEW).count() == 1
 
 
+def test_media_thumb_form_is_scoped_too(admin_client, client, make_user, world, company):
+    foreign = add_shot(world.outsider, timezone.now())
+    foreign.thumb_key = "x/thumb.webp"
+    foreign.save()
+    assert admin_client.get(reverse("dashboard:screenshot_media", args=[foreign.pk]) + "?size=thumb").status_code == 404
+    login_as(client, make_user(Role.MANAGER, company, email="m@este.test", departments=[world.pharmacy]))
+    karim_shot = reverse("dashboard:screenshot_media", args=[add_shot(world.karim, timezone.now()).pk])
+    assert client.get(karim_shot + "?size=thumb").status_code == 404
+    rahim_shot = reverse("dashboard:screenshot_media", args=[add_shot(world.rahim, timezone.now()).pk])
+    assert client.get(rahim_shot + "?size=thumb").status_code == 302
+
+
+@pytest.mark.parametrize("query", ["?open=1", "?size=thumb"])
+def test_anonymous_media_forms_redirect_to_sign_in(client, world, query):
+    pk = add_shot(world.rahim, timezone.now()).pk
+    r = client.get(reverse("dashboard:screenshot_media", args=[pk]) + query)
+    assert r.status_code == 302 and r.url.startswith("/app/login?next=")
+
+
 def test_anonymous_media_open_form_redirects_to_sign_in(client, world):
     pk = add_shot(world.rahim, timezone.now()).pk
     r = client.get(reverse("dashboard:screenshot_media", args=[pk]) + "?open=1")

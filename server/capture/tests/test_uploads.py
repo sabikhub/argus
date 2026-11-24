@@ -332,3 +332,20 @@ def test_done_uses_current_mapping(agent, agent_session, s3):
     WindowsAccount.objects.filter(pk=agent_session.windows_account_id).update(employee=rahim)
     done = agent.post(DONE_EP, {"upload_token": r.data["upload_token"]})
     assert Screenshot.objects.get(pk=done.data["id"]).employee == rahim
+
+
+def test_screenshot_done_enqueues_thumbnail(agent, agent_session, s3, django_capture_on_commit_callbacks):
+    with mock.patch("capture.views.make_screenshot_thumb.delay") as delay:
+        with django_capture_on_commit_callbacks(execute=True):
+            r = upload(agent, agent_session)
+            again = agent.post(URL_EP, meta(agent_session))
+    assert r.status_code == 201 and again.data["already_uploaded"]
+    delay.assert_called_once_with(Screenshot.objects.get().pk)
+
+
+def test_screenshot_thumb_broker_down_does_not_fail(agent, agent_session, s3, django_capture_on_commit_callbacks, caplog):
+    with mock.patch("capture.views.make_screenshot_thumb.delay", side_effect=OperationalError("broker down")):
+        with django_capture_on_commit_callbacks(execute=True):
+            r = upload(agent, agent_session)
+    assert r.status_code == 201 and Screenshot.objects.count() == 1
+    assert "thumbnail" in caplog.text.lower()

@@ -10,6 +10,7 @@ def _referenced(keys):
     keys = list(keys)
     return (
         set(Screenshot.objects.filter(object_key__in=keys).values_list("object_key", flat=True))
+        | set(Screenshot.objects.filter(thumb_key__in=keys).values_list("thumb_key", flat=True))
         | set(VideoSegment.objects.filter(object_key__in=keys).values_list("object_key", flat=True))
         | set(VideoSegment.objects.filter(thumb_key__in=keys).values_list("thumb_key", flat=True))
     )

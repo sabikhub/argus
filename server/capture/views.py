@@ -11,7 +11,7 @@ from rest_framework.response import Response
 from capture import storage
 from capture.models import Screenshot, VideoSegment
 from capture.serializers import UploadDoneSerializer, UploadUrlSerializer
-from capture.tasks import make_video_thumb
+from capture.tasks import make_screenshot_thumb, make_video_thumb
 from devices.auth import DeviceAuthentication, IsDevice
 from monitoring.models import Session, WindowsAccount
 
@@ -35,11 +35,11 @@ def capture_identity(kind, session, start, monitor):
     return {"session": session, KINDS[kind]["time_field"]: start, "monitor": monitor}
 
 
-def _enqueue_thumb(segment_id):
+def _enqueue_thumb(task, pk):
     try:
-        make_video_thumb.delay(segment_id)
+        task.delay(pk)
     except Exception:  # broker down: the hourly sweep_missing_thumbs task picks it up later
-        log.exception("could not enqueue video thumbnail for segment=%s", segment_id)
+        log.exception("could not enqueue thumbnail task=%s pk=%s", task.name, pk)
 
 
 @api_view(["POST"])
@@ -138,13 +138,15 @@ def upload_done(request):
                 obj, created = Screenshot.objects.get_or_create(
                     **identity, defaults={**defaults, "trigger": t["trigger"]}
                 )
+                thumb_task = make_screenshot_thumb
             else:
                 obj, created = VideoSegment.objects.get_or_create(
                     **identity, defaults={**defaults, "end": parse_datetime(t["end"])}
                 )
-                if created or not obj.thumb_key:
-                    segment_id = obj.pk
-                    transaction.on_commit(lambda: _enqueue_thumb(segment_id), robust=True)
+                thumb_task = make_video_thumb
+            if created or not obj.thumb_key:
+                pk = obj.pk
+                transaction.on_commit(lambda: _enqueue_thumb(thumb_task, pk), robust=True)
     if session is None:
         storage.delete_keys([t["key"]])
         return Response({"detail": "Session no longer exists."}, status=status.HTTP_409_CONFLICT)

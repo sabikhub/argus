@@ -96,3 +96,12 @@ def test_signal_handlers_connected():
 
     assert post_delete.has_listeners(Screenshot)
     assert post_delete.has_listeners(VideoSegment)
+
+
+def test_deleting_screenshot_removes_its_thumbnail(agent_session, s3, django_capture_on_commit_callbacks):
+    s = shot(agent_session, s3, "s/2.webp")
+    s3.put_bytes("s/2.thumb.webp", b"t", "image/webp")
+    Screenshot.objects.filter(pk=s.pk).update(thumb_key="s/2.thumb.webp")
+    with django_capture_on_commit_callbacks(execute=True):
+        Screenshot.objects.filter(pk=s.pk).delete()
+    assert s3.object_size("s/2.webp") is None and s3.object_size("s/2.thumb.webp") is None
