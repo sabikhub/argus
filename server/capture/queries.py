@@ -3,6 +3,8 @@ from datetime import timedelta
 from capture.models import Screenshot, VideoSegment
 
 SCREENSHOT_WINDOW = timedelta(seconds=120)
+# Which segment wins when several cover an instant: the lowest monitor, then the latest start.
+VIDEO_ORDER = ("monitor", "-start")
 
 
 def nearest_screenshot(session_id, at, window=SCREENSHOT_WINDOW):
@@ -17,10 +19,14 @@ def nearest_screenshot(session_id, at, window=SCREENSHOT_WINDOW):
 
 
 def video_at(session_id, at):
-    """(segment pk, offset seconds) of the lowest-numbered monitor's segment covering `at`, else (None, None)."""
+    """(segment pk, offset seconds) of the lowest-numbered monitor's segment covering `at`, else (None, None).
+
+    A segment covers [start, end): where two segments meet, the instant belongs to the later one, and the end
+    of the last segment is not covered. On one monitor, overlapping segments resolve to the latest start.
+    """
     seg = (
-        VideoSegment.objects.filter(session_id=session_id, start__lte=at, end__gte=at)
-        .order_by("monitor")
+        VideoSegment.objects.filter(session_id=session_id, start__lte=at, end__gt=at)
+        .order_by(*VIDEO_ORDER)
         .only("pk", "start")
         .first()
     )

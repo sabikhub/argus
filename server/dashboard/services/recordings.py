@@ -3,7 +3,7 @@ from dataclasses import dataclass
 from datetime import UTC, timedelta
 
 from analytics.classify import Classifier
-from capture.queries import video_at
+from capture.queries import VIDEO_ORDER, video_at
 from dashboard.services.timeline import IDLE
 from monitoring.activity import overlapping
 
@@ -140,7 +140,7 @@ def seek(events, segments, at):
         pk, offset = video_at(event.session_id, at)
         if pk is not None:
             return pk, offset
-    segment = segments.filter(start__lte=at, end__gte=at).order_by("monitor", "start").only("pk", "start").first()
+    segment = segments.filter(start__lte=at, end__gt=at).order_by(*VIDEO_ORDER).only("pk", "start").first()
     if segment is None:
         return None, None
     return segment.pk, seconds_between(segment.start, at)

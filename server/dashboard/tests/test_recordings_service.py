@@ -137,3 +137,13 @@ def test_seek_without_a_recording_is_none(world):
     events = ActivityEvent.objects.filter(employee=world.rahim)
     segments = VideoSegment.objects.filter(employee=world.rahim)
     assert seek(events, segments, local(PAST, 9, 5)) == (None, None)
+
+
+@pytest.mark.django_db
+def test_seek_fallback_gives_a_shared_boundary_to_the_later_segment(world):
+    add_video(world.rahim, local(PAST, 9))
+    later = add_video(world.rahim, local(PAST, 9, 5))
+    events = ActivityEvent.objects.filter(employee=world.rahim)
+    segments = VideoSegment.objects.filter(employee=world.rahim)
+    assert seek(events, segments, local(PAST, 9, 5)) == (later.pk, 0.0)
+    assert seek(events, segments, local(PAST, 9, 10)) == (None, None)
