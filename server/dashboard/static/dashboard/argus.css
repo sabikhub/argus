@@ -267,3 +267,23 @@ textarea { min-height: 6rem; padding: 0.5rem 0.75rem; resize: vertical; }
 .keys-block { display: grid; gap: 0.25rem; padding: 0.5rem 0; border-top: 1px solid var(--border); }
 .keys-at { font-size: 0.75rem; font-variant-numeric: tabular-nums; }
 .keys-text { margin: 0; font: 0.9375rem/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+
+
+/* Plan 4b. Search: the form flows from one column on phones to a row on wide screens; hits are cards
+   with an optional thumbnail beside them on desktop. */
+.search-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr)); gap: 0 0.75rem; align-items: end; }
+.search-form .search-q { grid-column: 1 / -1; }
+.form-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; padding-bottom: 1rem; }
+.help { font-size: 0.8125rem; }
+.hits { display: grid; gap: 0.75rem; margin: 0 0 1rem; padding: 0; list-style: none; }
+.hit { display: grid; gap: 0.75rem; }
+.hit-thumb { display: block; overflow: hidden; border: 1px solid var(--border); border-radius: var(--radius-sm); }
+.hit-thumb img { display: block; width: 100%; height: auto; aspect-ratio: 16 / 10; object-fit: cover; background: var(--surface-2); }
+.hit-body { display: grid; gap: 0.375rem; min-width: 0; justify-items: start; }
+.hit-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.5rem; }
+.hit-meta time { color: var(--muted); font-size: 0.875rem; font-variant-numeric: tabular-nums; }
+.hit-window, .hit-snippet { margin: 0; overflow-wrap: anywhere; }
+.hit-snippet mark { padding: 0 0.125rem; border-radius: 3px; background: color-mix(in srgb, var(--idle) 40%, transparent); color: inherit; }
+@media (min-width: 768px) {
+  .hit.has-thumb { grid-template-columns: minmax(0, 13rem) minmax(0, 1fr); align-items: start; }
+}

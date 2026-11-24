@@ -1,0 +1,68 @@
+{% extends "dashboard/app.html" %}
+{% load i18n argus_tags %}
+{% block title %}{% translate "Search" %} · Argus{% endblock %}
+{% block content %}
+<div class="page-head"><h1>{% translate "Search" %}</h1></div>
+<form class="card section search-form" method="get" action="{% url 'dashboard:search' %}" role="search">
+  <div class="field search-q">
+    <label for="q">{% translate "Words or phrase" %}</label>
+    <input type="search" id="q" name="q" value="{{ form.q }}" maxlength="200" autocomplete="off" enterkeyhint="search">
+    <span class="muted help">{% translate 'All words must match. Use "quotes" for a phrase and -word to leave a word out.' %}</span>
+  </div>
+  <div class="field">
+    <label for="kind">{% translate "Look in" %}</label>
+    <select id="kind" name="kind">
+      {% for value, label in kinds %}<option value="{{ value }}"{% if value == form.kind %} selected{% endif %}>{{ label }}</option>{% endfor %}
+    </select>
+  </div>
+  <div class="field">
+    <label for="employee">{% translate "Employee" %}</label>
+    <select id="employee" name="employee">
+      <option value="">{% translate "All employees" %}</option>
+      {% for e in employees %}<option value="{{ e.pk }}"{% if e.pk == form.employee_id %} selected{% endif %}>{{ e.name }}</option>{% endfor %}
+    </select>
+  </div>
+  <div class="field">
+    <label for="from">{% translate "From" %}</label>
+    <input type="date" id="from" name="from" value="{{ form.date_from|date:'Y-m-d' }}" max="{{ today|date:'Y-m-d' }}">
+  </div>
+  <div class="field">
+    <label for="to">{% translate "To" %}</label>
+    <input type="date" id="to" name="to" value="{{ form.date_to|date:'Y-m-d' }}" max="{{ today|date:'Y-m-d' }}">
+  </div>
+  <div class="form-actions"><button class="btn btn-primary" type="submit">{% translate "Search" %}</button></div>
+</form>
+{% if form.q %}
+{% if results %}
+<p class="muted">{% if results|length >= limit %}{% blocktranslate %}Showing the newest {{ limit }} matches.{% endblocktranslate %}{% else %}{% blocktranslate count n=results|length %}{{ n }} match{% plural %}{{ n }} matches{% endblocktranslate %}{% endif %}</p>
+<ul class="hits">
+  {% for r in results %}{% with hit=r.hit %}
+  <li class="card hit{% if hit.screenshot_id %} has-thumb{% endif %}">
+    {% if hit.screenshot_id %}
+    <a class="hit-thumb" href="{% url 'dashboard:screenshot_media' hit.screenshot_id %}?open=1" data-lightbox data-caption="{{ hit.at|date:'j M Y, H:i' }}">
+      <img src="{% url 'dashboard:screenshot_media' hit.screenshot_id %}?size=thumb" loading="lazy" decoding="async" width="320" height="200" alt="{% translate 'Screenshot nearest to this match' %}">
+    </a>
+    {% endif %}
+    <div class="hit-body">
+      <div class="hit-meta">
+        <span class="badge">{% if hit.kind == "keys" %}{% translate "Typed" %}{% else %}{% translate "On screen" %}{% endif %}</span>
+        <strong>{{ r.employee_name|default:_("Unmapped user") }}</strong>
+        <time datetime="{{ hit.at|date:'c' }}">{{ hit.at|date:"j M Y, H:i" }}</time>
+      </div>
+      {% if hit.kind == "keys" and hit.app %}<p class="hit-window muted">{{ hit.app }}{% if hit.title %} — {{ hit.title }}{% endif %}</p>{% endif %}
+      <p class="hit-snippet">{{ hit.snippet|snippet }}</p>
+      {% if hit.video_segment_id and hit.employee_id %}
+      <a class="btn" href="{% url 'dashboard:employee_recordings' hit.employee_id %}?segment={{ hit.video_segment_id }}&amp;t={{ r.video_t }}">{% translate "Jump to video" %}</a>
+      {% endif %}
+    </div>
+  </li>
+  {% endwith %}{% endfor %}
+</ul>
+{% include "dashboard/partials/lightbox.html" %}
+{% else %}
+<p class="empty">{% translate "No matches." %}</p>
+{% endif %}
+{% else %}
+<p class="empty">{% translate "Search what employees typed and what was on their screens." %}</p>
+{% endif %}
+{% endblock %}

@@ -14,13 +14,7 @@
   </li>
   {% endfor %}
 </ul>
-<dialog class="lightbox" id="lightbox" aria-label="{% translate 'Screenshot' %}">
-  <div class="bar">
-    <span data-lightbox-caption></span>
-    <button class="btn" type="button" data-lightbox-close>{% translate "Close" %}</button>
-  </div>
-  <img alt="">
-</dialog>
+{% include "dashboard/partials/lightbox.html" %}
 {% else %}
 <p class="empty">{% translate "No screenshots on this day." %}</p>
 {% endif %}

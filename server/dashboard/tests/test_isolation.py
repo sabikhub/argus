@@ -47,7 +47,7 @@ OBJECT_URLS = {
     "dashboard:employee_keystrokes": ("get", employee_url("dashboard:employee_keystrokes"), 200),
 }
 # Pages listing many employees (each shows employee names).
-LIST_URLS = ["dashboard:overview", "dashboard:overview_partial", "dashboard:employees"]
+LIST_URLS = ["dashboard:overview", "dashboard:overview_partial", "dashboard:employees", "dashboard:search"]
 # Sign-in, 2FA and company switching are covered by test_auth, test_twofactor and test_tenant.
 ACCOUNT_URLS = {
     "dashboard:login", "dashboard:logout", "dashboard:otp_setup", "dashboard:otp_verify", "dashboard:switch_company",
