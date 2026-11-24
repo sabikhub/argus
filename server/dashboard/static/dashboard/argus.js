@@ -101,4 +101,11 @@
       });
     }
   });
+  // Forms with data-confirm (deleting an alert rule) ask first. Without JS they submit directly.
+  document.addEventListener("submit", function (event) {
+    var question = event.target.getAttribute && event.target.getAttribute("data-confirm");
+    if (question && !window.confirm(question)) {
+      event.preventDefault();
+    }
+  });
 })();

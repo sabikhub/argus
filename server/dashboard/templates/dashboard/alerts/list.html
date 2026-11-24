@@ -4,6 +4,7 @@
 {% block content %}
 <div class="page-head">
   <h1>{% translate "Alerts" %}</h1>
+  {% if can_edit_rules %}<a class="btn" href="{% url 'dashboard:alert_rules' %}">{% translate "Alert rules" %}</a>{% endif %}
 </div>
 <form class="card section filters" method="get" action="{% url 'dashboard:alerts' %}">
   <div class="field">

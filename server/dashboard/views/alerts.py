@@ -9,6 +9,7 @@ from django.views.decorators.http import require_GET, require_POST
 from alerts.models import Alert, AlertRule, Severity
 from audit.log import audit
 from audit.models import AuditLog
+from dashboard.access import is_company_admin
 from dashboard.scoping import get_scoped_or_404, scoped
 from dashboard.services.alerts import (
     PAGE_SIZE,
@@ -37,6 +38,7 @@ def alert_list(request):
         "employees": employees,
         "types": AlertRule.Type.choices,
         "severities": Severity.choices,
+        "can_edit_rules": is_company_admin(request.user),
     }
     return render(request, "dashboard/alerts/list.html", context)
 

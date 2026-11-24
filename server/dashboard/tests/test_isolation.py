@@ -6,7 +6,7 @@ from django.utils import timezone
 from accounts.models import Role
 from alerts.models import Alert
 from dashboard.scoping import SESSION_COMPANY_KEY
-from dashboard.tests.helpers import add_alert, add_shot, add_video, login_as
+from dashboard.tests.helpers import add_alert, add_rule, add_shot, add_video, login_as
 
 pytestmark = pytest.mark.django_db
 
@@ -68,8 +68,31 @@ ACCOUNT_URLS = {
 SPECIAL_URLS = {"dashboard:alerts_bulk_ack"}
 
 
+def rule_url(name):
+    """build(company) for a URL about a fresh alert rule of that company."""
+    return lambda company: reverse(name, args=[add_rule(company).pk])
+
+
+# Company-admin-only URLs: name -> (method, build(company) -> URL, status for an admin, about one rule?)
+ADMIN_URLS = {
+    "dashboard:alert_rules": ("get", lambda company: reverse("dashboard:alert_rules"), 200, False),
+    "dashboard:alert_rule_new": (
+        "get", lambda company: reverse("dashboard:alert_rule_new") + "?type=keyword_keys", 200, False,
+    ),
+    "dashboard:alert_rule_edit": ("get", rule_url("dashboard:alert_rule_edit"), 200, True),
+    "dashboard:alert_rule_toggle": ("post", rule_url("dashboard:alert_rule_toggle"), 302, True),
+    "dashboard:alert_rule_delete": ("post", rule_url("dashboard:alert_rule_delete"), 302, True),
+}
+RULE_URLS = [name for name, case in ADMIN_URLS.items() if case[3]]
+
+
+def admin_hit(client, name, company):
+    method, build, _, _ = ADMIN_URLS[name]
+    return getattr(client, method)(build(company))
+
+
 def all_suite_urls():
-    return set(OBJECT_URLS) | set(LIST_URLS) | ACCOUNT_URLS | SPECIAL_URLS
+    return set(OBJECT_URLS) | set(LIST_URLS) | set(ADMIN_URLS) | ACCOUNT_URLS | SPECIAL_URLS
 
 
 @pytest.fixture(autouse=True)
@@ -181,3 +204,35 @@ def test_anonymous_bulk_acknowledge_is_sent_to_sign_in(client, world):
     r = client.post(reverse("dashboard:alerts_bulk_ack"), {"ids": [add_alert(world.rahim).pk]})
     assert r.status_code == 302 and r.url.startswith("/app/login?next=")
     assert not Alert.objects.filter(acknowledged_at__isnull=False).exists()
+
+
+@pytest.mark.parametrize("name", list(ADMIN_URLS))
+def test_admin_urls_work_for_admins(admin_client, world, name):
+    assert admin_hit(admin_client, name, world.company).status_code == ADMIN_URLS[name][2]
+
+
+@pytest.mark.parametrize("name", RULE_URLS)
+def test_another_companys_rule_is_404(admin_client, world, other_company, name):
+    assert admin_hit(admin_client, name, other_company).status_code == 404
+
+
+@pytest.mark.parametrize("name", list(ADMIN_URLS))
+def test_managers_get_404_on_admin_urls(make_user, world, company, name):
+    assert admin_hit(manager_client(make_user, world, company), name, company).status_code == 404
+
+
+@pytest.mark.parametrize("name", RULE_URLS)
+def test_super_admin_edits_rules_only_in_the_chosen_company(super_client, world, other_company, name):
+    session = super_client.session
+    session[SESSION_COMPANY_KEY] = world.company.pk
+    session.save()
+    assert admin_hit(super_client, name, other_company).status_code == 404
+    session[SESSION_COMPANY_KEY] = other_company.pk
+    session.save()
+    assert admin_hit(super_client, name, other_company).status_code == ADMIN_URLS[name][2]
+
+
+@pytest.mark.parametrize("name", list(ADMIN_URLS))
+def test_anonymous_admin_urls_go_to_sign_in(client, world, name):
+    r = admin_hit(client, name, world.company)
+    assert r.status_code == 302 and r.url.startswith("/app/login?next=")

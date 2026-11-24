@@ -1,0 +1,12 @@
+{% extends "dashboard/app.html" %}
+{% load i18n %}
+{% block title %}{% translate "New rule" %} · Argus{% endblock %}
+{% block content %}
+<p><a class="back" href="{% url 'dashboard:alert_rules' %}">‹ {% translate "Alert rules" %}</a></p>
+<div class="page-head"><h1>{% translate "What should the rule watch for?" %}</h1></div>
+<ul class="type-list">
+  {% for value, label in types %}
+  <li><a class="card" href="?type={{ value }}">{{ label }}</a></li>
+  {% endfor %}
+</ul>
+{% endblock %}
