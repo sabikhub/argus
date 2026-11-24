@@ -4,7 +4,7 @@
 //! with capped exponential backoff. Idempotency is carried by `event_id`s already
 //! present in each batch, so a retried batch is safe.
 
-use crate::clock::{Backoff, Clock, Sleeper};
+use crate::clock::{Backoff, Clock, Jitter, Sleeper, SystemJitter};
 use crate::config::{AgentConfig, DeviceIdentity};
 use crate::crypto::sign;
 use crate::error::CoreError;
@@ -22,6 +22,7 @@ pub struct Client<T: HttpTransport, C: Clock, S: Sleeper> {
     base_url: String,
     identity: Option<DeviceIdentity>,
     max_retries: u32,
+    jitter: Box<dyn Jitter>,
 }
 
 const ENROLL_PATH: &str = "/api/agent/enroll";
@@ -39,12 +40,19 @@ impl<T: HttpTransport, C: Clock, S: Sleeper> Client<T, C, S> {
             base_url: base_url.into(),
             identity: None,
             max_retries: 5,
+            jitter: Box::new(SystemJitter::new()),
         }
     }
 
     /// Restore a previously persisted identity (skip enroll).
     pub fn with_identity(mut self, identity: DeviceIdentity) -> Self {
         self.identity = Some(identity);
+        self
+    }
+
+    /// Override the backoff jitter source (tests inject a deterministic one).
+    pub fn with_jitter(mut self, jitter: Box<dyn Jitter>) -> Self {
+        self.jitter = jitter;
         self
     }
 
@@ -82,7 +90,8 @@ impl<T: HttpTransport, C: Clock, S: Sleeper> Client<T, C, S> {
                 Ok(body) => return Ok(body),
                 Err(e) if e.is_retryable() && tries < self.max_retries => {
                     tries += 1;
-                    self.sleeper.sleep(backoff.next_delay());
+                    self.sleeper
+                        .sleep(backoff.next_delay_jittered(self.jitter.as_ref()));
                 }
                 Err(e) => return Err(e),
             }
@@ -234,6 +243,15 @@ mod tests {
             }
         }
     }
+    /// Deterministic jitter for tests: returns the full base delay, so the
+    /// backoff assertions see the un-jittered exponential schedule.
+    struct IdentityJitter;
+    impl crate::clock::Jitter for IdentityJitter {
+        fn jitter(&self, max_ms: u64) -> u64 {
+            max_ms
+        }
+    }
+
     impl Clock for AdvancingClock {
         fn now(&self) -> DateTime<Utc> {
             let s = self
@@ -363,6 +381,7 @@ mod tests {
             "https://argus.example",
         )
         .with_identity(identity)
+        .with_jitter(Box::new(IdentityJitter))
     }
 
     fn sample_batch() -> EventBatch {
