@@ -315,4 +315,153 @@ mod tests {
         let err = client.refresh_config().unwrap_err();
         assert!(matches!(err, CoreError::NotEnrolled));
     }
+
+    use crate::protocol::{
+        ActivityEvent, Event, MediaKind, SessionInfo, UploadTrigger, UploadUrlRequest,
+    };
+    use uuid::Uuid;
+
+    fn enrolled_client(
+        responses: Vec<Result<crate::transport::HttpResponse, CoreError>>,
+    ) -> Client<FakeTransport, FixedClock, RecordingSleeper> {
+        let identity = DeviceIdentity {
+            device_id: "b3f1c2a4-0000-4000-8000-000000000001".into(),
+            device_key: "2008ec3f1afdc23dc62bddb70d32000a814686ebcf9aa43aaad66abb4841ec06".into(),
+        };
+        Client::new(
+            FakeTransport::new(responses),
+            clock_at(1_764_000_000),
+            RecordingSleeper::default(),
+            "https://argus.example",
+        )
+        .with_identity(identity)
+    }
+
+    fn sample_batch() -> EventBatch {
+        EventBatch {
+            session: SessionInfo {
+                client_session_id: Uuid::nil(),
+                sid: "S-1".into(),
+                username: "alice".into(),
+                domain: String::new(),
+                started_at: Utc.timestamp_opt(1_764_000_000, 0).unwrap(),
+                ended_at: None,
+            },
+            events: vec![Event::Activity(ActivityEvent {
+                event_id: Uuid::from_u128(1),
+                start: Utc.timestamp_opt(1_764_000_000, 0).unwrap(),
+                end: Utc.timestamp_opt(1_764_000_010, 0).unwrap(),
+                app: "a.exe".into(),
+                title: String::new(),
+                url: String::new(),
+                idle: false,
+            })],
+            health: None,
+        }
+    }
+
+    #[test]
+    fn send_events_retries_transient_then_succeeds_with_backoff() {
+        let client = enrolled_client(vec![
+            Err(CoreError::Transport("connection reset".into())), // network failure
+            FakeTransport::ok(503, "unavailable"),                // transient status
+            FakeTransport::ok(200, "{}"),                         // success
+        ]);
+        client.send_events(&sample_batch()).unwrap();
+        // Three attempts total; two sleeps on the 1s,2s backoff.
+        assert_eq!(client.transport.seen.borrow().len(), 3);
+        let slept: Vec<u64> = client
+            .sleeper
+            .0
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|d| d.as_secs())
+            .collect();
+        assert_eq!(slept, vec![1, 2]);
+    }
+
+    #[test]
+    fn send_events_does_not_retry_permanent_4xx() {
+        let client = enrolled_client(vec![FakeTransport::ok(400, r#"{"detail":"bad batch"}"#)]);
+        let err = client.send_events(&sample_batch()).unwrap_err();
+        assert!(matches!(err, CoreError::Server { status: 400, .. }));
+        assert_eq!(client.transport.seen.borrow().len(), 1, "no retry on 4xx");
+        assert!(client.sleeper.0.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn send_events_gives_up_after_max_retries() {
+        // max_retries = 5 -> 6 attempts, 5 sleeps, then the last error surfaces.
+        let client = enrolled_client(vec![
+            FakeTransport::ok(500, "x"),
+            FakeTransport::ok(500, "x"),
+            FakeTransport::ok(500, "x"),
+            FakeTransport::ok(500, "x"),
+            FakeTransport::ok(500, "x"),
+            FakeTransport::ok(500, "x"),
+        ]);
+        let err = client.send_events(&sample_batch()).unwrap_err();
+        assert!(matches!(err, CoreError::Transient { status: 500 }));
+        assert_eq!(client.transport.seen.borrow().len(), 6);
+        assert_eq!(client.sleeper.0.lock().unwrap().len(), 5);
+    }
+
+    #[test]
+    fn upload_url_then_done_flow() {
+        let url_body = r#"{"already_uploaded":false,"url":"https://s3/put","method":"PUT",
+            "headers":{"Content-Type":"video/mp4"},"upload_token":"tok.signed"}"#;
+        let done_body = r#"{"id":42,"created":true}"#;
+        let client = enrolled_client(vec![
+            FakeTransport::ok(200, url_body),
+            FakeTransport::ok(201, done_body),
+        ]);
+        let got = client
+            .request_upload_url(&UploadUrlRequest {
+                kind: MediaKind::Video,
+                client_session_id: Uuid::nil(),
+                start: Utc.timestamp_opt(1_764_000_000, 0).unwrap(),
+                end: Some(Utc.timestamp_opt(1_764_000_300, 0).unwrap()),
+                monitor: 0,
+                size: 1024,
+                sha256: "0".repeat(64),
+                trigger: UploadTrigger::Interval,
+            })
+            .unwrap();
+        assert!(!got.already_uploaded);
+        assert_eq!(got.upload_token.as_deref(), Some("tok.signed"));
+
+        let done = client
+            .complete_upload(&UploadDoneRequest {
+                upload_token: "tok.signed".into(),
+            })
+            .unwrap();
+        assert_eq!(done.id, 42);
+        assert!(done.created);
+    }
+
+    #[test]
+    fn heartbeat_and_graceful_shutdown_go_through_the_sink() {
+        let client = enrolled_client(vec![]);
+        let sink = crate::transport::testing::FakeSink::default();
+        let mut health = serde_json::Map::new();
+        health.insert("crashes".into(), serde_json::json!(0));
+        client.heartbeat(&sink, health).unwrap();
+        client.graceful_shutdown(&sink, "service stop").unwrap();
+
+        let sent = sink.sent.borrow();
+        assert_eq!(sent.len(), 2);
+        assert!(matches!(sent[0], AgentMessage::Heartbeat(_)));
+        match &sent[1] {
+            AgentMessage::GracefulShutdown(GracefulShutdown {
+                device_id, reason, ..
+            }) => {
+                assert_eq!(device_id, "b3f1c2a4-0000-4000-8000-000000000001");
+                assert_eq!(reason, "service stop");
+            }
+            _ => panic!("expected graceful_shutdown"),
+        }
+        // No HTTP traffic for WS frames.
+        assert!(client.transport.seen.borrow().is_empty());
+    }
 }
