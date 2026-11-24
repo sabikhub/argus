@@ -121,3 +121,18 @@ def test_the_copy_button_script_is_there():
     with open(finders.find("dashboard/argus.js"), encoding="utf-8") as fh:
         js = fh.read()
     assert "[data-copy]" in js and "navigator.clipboard.writeText" in js and "selectAllChildren" in js
+
+
+def test_restoring_checks_the_seats_under_the_company_row_lock(admin_client, company):
+    from django.db import connection
+    from django.test.utils import CaptureQueriesContext
+
+    old = add_device(company, "OLD-PC", revoked=True)
+    with CaptureQueriesContext(connection) as queries:
+        assert admin_client.post(f"{DEVICES}/{old.pk}/revoke", {"revoked": "0"}).status_code == 302
+    sql = [q["sql"] for q in queries.captured_queries]
+    lock = next(i for i, q in enumerate(sql) if q.startswith('SELECT') and '"companies_company"' in q and "FOR UPDATE" in q)
+    count = next(i for i, q in enumerate(sql) if "COUNT(*)" in q and '"devices_device"' in q)
+    assert lock < count
+    old.refresh_from_db()
+    assert not old.revoked

@@ -1,5 +1,6 @@
 from django.conf import settings
 from django.contrib import messages
+from django.db import transaction
 from django.shortcuts import redirect, render
 from django.utils import timezone
 from django.utils.translation import gettext as _
@@ -7,6 +8,7 @@ from django.views.decorators.http import require_GET, require_http_methods, requ
 
 from audit.log import audit
 from audit.models import AuditLog
+from companies.models import Company
 from dashboard.access import company_admin_only
 from dashboard.scoping import get_scoped_or_404, scoped
 from dashboard.services.devices import TOKEN_STATES, TokenForm, health_summary, token_state
@@ -34,12 +36,19 @@ def device_revoke(request, pk):
     revoke = request.POST.get("revoked", "1") != "0"
     if revoke == pc.revoked:
         return redirect("dashboard:settings_devices")
-    limit = request.company.seat_limit
-    if not revoke and scoped(Device.objects.filter(revoked=False), request).count() >= limit:
-        messages.error(request, _("No seat is free (%(n)d of %(n)d in use). Revoke another PC first.") % {"n": limit})
-        return redirect("dashboard:settings_devices")
-    pc.revoked = revoke
-    pc.save(update_fields=["revoked"])
+    with transaction.atomic():
+        if not revoke:
+            # The same lock enrolment takes, so a restore and an enrolment (or two restores) cannot both take
+            # the last seat.
+            company = Company.objects.select_for_update().get(pk=pc.company_id)
+            if Device.objects.filter(company=company, revoked=False).count() >= company.seat_limit:
+                messages.error(
+                    request,
+                    _("No seat is free (%(n)d of %(n)d in use). Revoke another PC first.") % {"n": company.seat_limit},
+                )
+                return redirect("dashboard:settings_devices")
+        pc.revoked = revoke
+        pc.save(update_fields=["revoked"])
     audit(request, AuditLog.Action.DEVICE_REVOKE, target=f"device:{pc.pk}", hostname=pc.hostname, revoked=revoke)
     if revoke:
         messages.success(request, _("%(pc)s is revoked. It can no longer send data.") % {"pc": pc.hostname})
