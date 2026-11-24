@@ -17,4 +17,6 @@ urlpatterns = [
     path("employees/<int:pk>/activity", employees.employee_activity, name="employee_activity"),
     path("employees/<int:pk>/screenshots", employees.employee_screenshots, name="employee_screenshots"),
     path("media/screenshot/<int:pk>", media.screenshot, name="screenshot_media"),
+    path("media/video/<int:pk>", media.video, name="video_media"),
+    path("media/video/<int:pk>/thumb", media.video_thumb, name="video_thumb"),
 ]

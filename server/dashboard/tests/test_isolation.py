@@ -5,7 +5,7 @@ from django.utils import timezone
 
 from accounts.models import Role
 from dashboard.scoping import SESSION_COMPANY_KEY
-from dashboard.tests.helpers import add_shot, login_as
+from dashboard.tests.helpers import add_shot, add_video, login_as
 
 pytestmark = pytest.mark.django_db
 
@@ -19,6 +19,14 @@ def screenshot_url(employee):
     return reverse("dashboard:screenshot_media", args=[add_shot(employee, timezone.now()).pk])
 
 
+def video_url(employee):
+    return reverse("dashboard:video_media", args=[add_video(employee, timezone.now()).pk])
+
+
+def video_thumb_url(employee):
+    return reverse("dashboard:video_thumb", args=[add_video(employee, timezone.now(), thumb_key="t/seg.thumb.jpg").pk])
+
+
 # URLs about one employee's data: name -> (HTTP method, build(employee) -> URL, status for a viewer in scope).
 # build() creates fresh rows on every call, so a test may call it more than once.
 OBJECT_URLS = {
@@ -26,6 +34,8 @@ OBJECT_URLS = {
     "dashboard:employee_activity": ("get", employee_url("dashboard:employee_activity"), 200),
     "dashboard:employee_screenshots": ("get", employee_url("dashboard:employee_screenshots"), 200),
     "dashboard:screenshot_media": ("get", screenshot_url, 302),
+    "dashboard:video_media": ("get", video_url, 302),
+    "dashboard:video_thumb": ("get", video_thumb_url, 302),
 }
 # Pages listing many employees (each shows employee names).
 LIST_URLS = ["dashboard:overview", "dashboard:overview_partial", "dashboard:employees"]
