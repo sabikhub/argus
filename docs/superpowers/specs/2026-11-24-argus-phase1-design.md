@@ -1,0 +1,265 @@
+# Argus — Phase 1 Design (Monitoring Core)
+
+- **Date:** 2026-11-24
+- **Product:** Argus, an employee monitoring SaaS by Nexity
+- **Domain:** argus.nexityservices.com
+- **First customer:** Este Medical, Bangladesh (~10 employees, Windows PCs, one Windows login per person)
+- **Roadmap reference:** `/Users/sttrinity/.claude-work/plans/we-want-to-make-smooth-kernighan.md`
+
+## 1. Scope
+
+**Phase 1 is delivered as one release:**
+- Windows agent: tracking, screenshots, continuous video, local OCR, keystrokes, tamper protection
+- Server: ingest, storage, search, alerts, retention
+- Web dashboard: timeline, recordings, screenshots, live view with remote lock/log-off, search, reports, settings
+- Three roles: Nexity super-admin, company admin, manager
+
+**Not in Phase 1:**
+- macOS/Linux agents
+- Browser extension and DLP: Google share detection, upload/AI/email/chat monitoring, USB blocking (Phase 2)
+- UEBA, integrations, on-prem (Phase 3)
+- HR modules, mobile app, billing (Phase 4)
+- WhatsApp/Telegram alerts (Phase 2)
+
+## 2. Decisions
+
+| Topic | Decision |
+|---|---|
+| Platform | Windows 10/11 only |
+| Agent visibility | **Stealth**: no tray icon, no notice. Hidden mode is a per-company setting (`stealth=true` default for Este) so visible mode can be enabled later. Este Medical should add a monitoring clause to its employment/IT policy |
+| Monitoring window | **Always**: whenever a user is logged in |
+| Video | Continuous, 1 fps, 1280 px wide, H.264, 5-min segments, **30-day retention** |
+| Other data retention | Screenshots, activity, OCR text, keystrokes: **12 months** |
+| Identity | Windows user account (`DOMAIN\user` or local user), mapped to an Employee by the admin |
+| Roles | super_admin (Nexity), company_admin, manager (sees only assigned employees) |
+| Agent language | Rust |
+| Backend | Django 5 + DRF + Channels, PostgreSQL 16, Redis + Celery, MinIO, coturn, Caddy, Docker Compose |
+| Dashboard | Django templates + HTMX + Alpine.js + Tailwind. Mobile-responsive on every screen |
+| Tenancy | Shared database with a `company_id` foreign key on every table, enforced by a tenant-scoped manager/mixin |
+
+## 3. Architecture
+
+```
+Employee PC (Windows)                                 VPS (argus.nexityservices.com)
+argus-svc (Windows service, LocalSystem)  --HTTPS-->  Caddy
+  watchdog, encrypted queue, uploader      <--WSS-->    ├─ Django API (DRF)  ── PostgreSQL
+  config, enrolment, self-update                        ├─ Django Channels (agent + dashboard WS)
+      ▲ named pipe                                      ├─ Celery workers + beat ── Redis
+argus-session (per user session, hidden)  --WebRTC-->  ├─ MinIO (video, screenshots)
+  activity, URL, idle, screenshots,                     └─ coturn (TURN for live view)
+  video, OCR, keystrokes
+```
+
+**Process model:**
+- `argus-svc` runs in session 0 and cannot capture the desktop.
+- It launches `argus-session.exe` into every active user session with `WTSQueryUserToken` + `CreateProcessAsUserW`.
+- It tracks session changes through `WTSRegisterSessionNotification` / service control `SERVICE_CONTROL_SESSIONCHANGE`.
+
+**Data flow:**
+1. The session helper sends captured data to the service over a named pipe. Each message is length-prefixed JSON plus binary blobs.
+2. The service writes everything to a local encrypted queue (SQLite + files, AES-256-GCM, key protected with DPAPI machine scope).
+3. Uploader:
+   - Events go in batches every 30 s to `POST /api/agent/events` (gzip JSON).
+   - Each file (screenshot, video segment) uses: `POST /api/agent/upload-url` → PUT to the MinIO presigned URL → `POST /api/agent/upload-done`.
+4. A permanent WSS connection `/ws/agent` carries:
+   - Heartbeat every 30 s, with a health report
+   - Config push
+   - Commands: `live_start`, `live_stop`, `lock`, `logoff`, `update`, `screenshot_now`
+5. Live view: the dashboard requests it, the server relays WebRTC signalling over WS, and the helper streams H.264 through WebRTC (the `webrtc-rs` crate), with TURN on coturn.
+
+## 4. Agent (Rust)
+
+**Workspace crates:**
+- `argus-core`: config, queue, protocol types, crypto
+- `argus-svc`: service, watchdog, uploader, WS client, updater
+- `argus-session`: capture modules
+- `argus-installer`: MSI built with WiX via `cargo-wix`, with the enrolment token embedded
+
+**Capture modules (defaults; all come from server config):**
+
+| Module | Implementation | Default |
+|---|---|---|
+| Active window | `GetForegroundWindow`, `GetWindowTextW`, process path via `QueryFullProcessImageNameW` | Poll 1 s, emit on change |
+| Browser URL | UI Automation (`IUIAutomation`) reads the address bar of Chrome, Edge, Firefox | On tab or title change |
+| Idle | `GetLastInputInfo` | Idle threshold 3 min |
+| Input counts | `SetWindowsHookEx` WH_KEYBOARD_LL / WH_MOUSE_LL counts per minute | On |
+| Keystrokes | WH_KEYBOARD_LL, translated with `ToUnicodeEx`, grouped by window into blocks (flush on window change or every 60 s). Skipped when the focused control is a password field (UIA `IsPassword`) or the app/URL is on the privacy list | On |
+| Screenshots | DXGI Desktop Duplication (shared with the video pipeline), fallback GDI `BitBlt`. Windows.Graphics.Capture is **not** used, because it draws a yellow capture border on Win10, which breaks stealth. All monitors, WebP q70 | Every 5 min + on alert trigger |
+| Video | DXGI Desktop Duplication → Media Foundation H.264 encoder (hardware if available), 1 fps, 1280 w, MP4 fragments of 5 min | Continuous |
+| OCR | `Windows.Media.Ocr` on each screenshot + 1 video frame / 30 s; only text and bounding boxes are uploaded | On |
+| Session events | logon/logoff/lock/unlock/sleep/resume | Always |
+| Privacy blanking | Configured app names / URL patterns → grey rectangle over the window in screenshots and video; no OCR or keystrokes there | List empty by default |
+
+**Tamper protection:**
+- The service runs as LocalSystem with recovery set to restart (0 s, 5 s, 30 s). The service DACL denies stop and delete to non-admins.
+- The service and helper watch each other; a killed helper is relaunched in under 2 s.
+- Neutral service name and display name (configurable). Install dir: `C:\ProgramData\<random 8-char>`, with hidden + system attributes.
+- Uninstall requires the dashboard uninstall password (hash in config, checked by the uninstaller custom action).
+- The server raises a `device_offline` alert after more than 10 min without a heartbeat. A `graceful_shutdown` message means a normal shutdown; its absence followed by a long gap means possible tampering.
+- Binaries are Authenticode-signed (certificate to be bought by Nexity).
+
+**Updates:**
+- The server pushes `update{version,url,sha256,signature}`.
+- The service downloads, verifies the Ed25519 signature, and swaps the files through a staged directory.
+- It restarts and rolls back if the heartbeat fails within 2 min.
+
+**Budget:**
+- CPU under 3% average, memory under 150 MB combined.
+- Local queue capped at 2 GB. When full, the oldest video segments are dropped first, then the oldest screenshots. Events are never dropped.
+
+**Antivirus:** the dashboard shows a Defender exclusion command for the install folder.
+
+## 5. Server
+
+### 5.1 Django apps
+- `accounts`: User, roles, 2FA through `django-otp`
+- `companies`: Company and its settings
+- `devices`: Device, EnrollmentToken, agent auth, agent WS consumer, commands
+- `monitoring`: Employee, WindowsAccount, Session, ActivityEvent, Screenshot, VideoSegment, ScreenText, KeystrokeBlock, ProductivityRule, DailySummary
+- `alerts`: AlertRule, Alert, notifications (email in Phase 1)
+- `live`: WebRTC signalling consumer
+- `audit`: AuditLog middleware and helpers
+- `dashboard`: views, templates, HTMX partials
+- `superadmin`: Nexity console
+
+### 5.2 Data model (key fields)
+- **Company:**
+  - `name`, `timezone` (default `Asia/Dhaka`), `plan`, `seat_limit`
+  - `stealth` (bool)
+  - `video_retention_days=30`, `data_retention_days=365`
+  - `capture_config` (JSON)
+  - `uninstall_password_hash`
+- **User:** email login, `role` ∈ {super_admin, company_admin, manager}, `company` (null for super_admin), `managed_departments` (M2M), `otp_enabled`
+- **Department:** `company`, `name`
+- **Employee:** `company`, `name`, `department`, `manager` (User), `active`
+- **WindowsAccount:** `company`, `sid`, `username`, `domain`, `employee` (nullable until mapped)
+- **Device:**
+  - `company`, `hostname`, `os_version`, `agent_version`
+  - `key_hash`, `last_seen`, `status`, `health` (JSON), `revoked`
+- **EnrollmentToken:** `company`, `token_hash`, `expires_at`, `max_uses`, `uses`, `revoked`
+- **Session:** `device`, `windows_account`, `started_at`, `ended_at`
+- **ActivityEvent:**
+  - `session`, `employee`, `start`, `end`, `app`, `title`, `url`, `domain`, `idle` (bool)
+  - Partitioned by month on `start`
+  - Index on (`employee`, `start`)
+- **Screenshot:** `session`, `employee`, `taken_at`, `monitor`, `object_key`, `size`, `trigger`
+- **VideoSegment:** `session`, `employee`, `start`, `end`, `monitor`, `object_key`, `size`, `thumb_key`
+- **ScreenText:**
+  - `employee`, `captured_at`, `source` (screenshot / video frame), `ref_id`, `text`
+  - `tsv` (tsvector, `simple` config so Bangla and English both tokenise), GIN index
+- **KeystrokeBlock:** `employee`, `start`, `end`, `app`, `title`, `url`, `text`, `tsv`, GIN index
+- **ProductivityRule:** `company`, `department` (nullable), `match_type` (app / domain), `pattern`, `category` (productive / unproductive / neutral)
+- **DailySummary:** `employee`, `date`, `productive_s`, `unproductive_s`, `neutral_s`, `idle_s`, `first_activity`, `last_activity`, `top_apps` (JSON)
+- **AlertRule:**
+  - `company`, `type` ∈ {device_offline, tamper, unproductive_over, keyword_screen, keyword_keys}
+  - `params` (JSON), `severity`, `notify_emails`, `active`
+- **Alert:** `company`, `rule`, `employee`, `device`, `created_at`, `details`, `evidence_screenshot`, `acknowledged_by`
+- **AuditLog:** `company`, `user`, `action`, `target`, `ip`, `at`
+
+**Tenant isolation:**
+- Every tenant model inherits `TenantModel` with a `company` FK.
+- Its default manager `TenantManager.for_user(user)` scopes the query.
+- Managers are further scoped to employees in their departments.
+- DRF permission classes and view mixins enforce this.
+- A test suite asserts cross-tenant access returns 404.
+
+### 5.3 API
+**Agent** (auth header `Authorization: Device <device_id>:<HMAC-SHA256(key, method|path|timestamp|body_sha256)>` + `X-Timestamp`, ±5 min skew):
+
+| Endpoint | Purpose |
+|---|---|
+| `POST /api/agent/enroll` | `{token, hostname, os}` → `{device_id, device_key, config}` |
+| `POST /api/agent/events` | Batch of activity / session / keystroke / ocr / health. Idempotent by client `event_id` (UUIDv7) |
+| `POST /api/agent/upload-url` | `{kind, start, end, size, sha256}` → presigned PUT (10 min) |
+| `POST /api/agent/upload-done` | Creates the Screenshot/VideoSegment row. Idempotent by sha256 |
+| `GET /api/agent/config` | Current config |
+| `WS /ws/agent` | Heartbeat, config push, commands, WebRTC signalling |
+
+**Dashboard:**
+- Session auth plus CSRF, with HTMX endpoints under `/app/…`.
+- JSON under `/api/v1/…` for the video player, timeline and live view.
+- `WS /ws/dashboard` for presence and alert push.
+
+### 5.4 Background jobs (Celery beat)
+- `rollup_today` every 10 min; `rollup_final` at 00:30 in each company's time zone
+- `retention_purge` nightly: delete expired MinIO objects and rows, drop old partitions
+- `make_video_thumbs` on upload-done (ffmpeg grabs the first frame)
+- `evaluate_alerts` on ingest (keyword rules), plus `check_offline` every 2 min
+- `storage_watch` hourly: alert super-admin when the disk is over 85%
+
+### 5.5 Storage estimate (10 employees, always-on)
+- Video ≈ 200–300 MB per employee per 8 h, so ≈ 0.4–0.6 GB per employee per day always-on.
+- 10 employees × 30 days ≈ 120–160 GB.
+- Screenshots, OCR and keystrokes ≈ 5 GB per year.
+- **VPS:** 4 vCPU / 8 GB RAM / 250 GB disk, running Ubuntu 24.04.
+
+## 6. Dashboard screens
+All screens are mobile-responsive: tables collapse to cards and the sidebar becomes an off-canvas menu.
+
+1. **Overview:** online-now tiles (current app, status), today's productive/idle totals, top apps and domains, recent alerts.
+2. **Employees:** list with department filter, status, hours today, productivity %.
+3. **Employee detail tabs:**
+   - Timeline: day bar coloured by category, click to seek video
+   - Recordings: MP4 segment player with event track, 1–16× speed, multi-monitor switch
+   - Screenshots: gallery and lightbox
+   - Activity: apps and domains with time
+   - Keystrokes: blocks by window, with search
+   - Live: WebRTC view, Lock PC and Log off buttons
+4. **Search:** full-text across ScreenText and KeystrokeBlock, filtered by employee and date. Each hit shows a thumbnail and a jump-to-video link.
+5. **Reports:** productivity, apps/web and attendance (first/last activity), by employee, department and range. CSV and PDF export (WeasyPrint).
+6. **Alerts:** list (acknowledge) and rules editor.
+7. **Settings:**
+   - Productivity rules, privacy list, capture intervals, retention, stealth flag, uninstall password
+   - Devices (revoke) and installer download (new token per download)
+   - Windows-account → employee mapping
+   - Users and roles, audit log
+8. **Super-admin:** companies, seats, agent versions and staged rollout, server health.
+
+UI language is English; strings are wrapped for i18n so Bangla can be added later.
+
+## 7. Security
+- TLS everywhere through Caddy and Let's Encrypt. HSTS.
+- MinIO server-side encryption (SSE-S3 with KMS key). The bucket is private, and objects are served only through signed URLs that last 5 min.
+- Device keys are stored hashed. Enrolment tokens expire (7 days default) and can be revoked.
+- 2FA (TOTP) is required for company_admin and super_admin.
+- Login rate limit with `django-axes`. Secure, HttpOnly, SameSite=Lax cookies.
+- Every view of recordings, live view, keystrokes and search is written to the audit log.
+- Nightly `pg_dump` to off-server object storage (Backblaze B2), using a script the user runs on the VPS.
+
+## 8. Error handling
+- **Agent offline:** data is queued locally, with exponential back-off retry (1 s → 5 min cap).
+- **Queue full:** drop the oldest video, then screenshots. Never drop events.
+- **Capture or encoder failure:** log it to health, fall back to screenshot-only, retry the encoder every 10 min.
+- **Helper crash:** relaunched by the service. Crash count goes in health.
+- **Duplicate uploads:** the server de-duplicates by sha256 and event_id.
+- **Server side:** Celery retries (3×, back-off). Storage over 85% raises a super-admin alert. Failed live-view connections fall back to TURN-only.
+
+## 9. Testing
+- **Agent:**
+  - Unit tests for queue, batching, protocol, config and crypto (`cargo test`)
+  - Integration tests on Windows for each capture module (produces output, respects the privacy list)
+  - Manual matrix on Windows 10 and 11 VMs:
+    - install, reboot, multi-user switch
+    - kill the helper, try to stop the service as a normal user
+    - network cut for 1 h
+    - uninstall with and without the password
+    - CPU and memory over 8 h
+- **Server:** pytest + pytest-django:
+  - API auth (HMAC, timestamp skew)
+  - tenant isolation
+  - manager scoping
+  - upload flow against MinIO in Docker
+  - rollups, retention, alerts, search
+- **End-to-end:** a Windows VM enrolled against a staging VPS for 24 h. Verify timeline, video playback, search hit, live view, lock, offline alert and the email alert.
+
+## 10. Deliverables and prerequisites
+**Deliverables:**
+- `server/`: Django project, `docker-compose.yml`, `Caddyfile`, `.env.example`, deploy and backup scripts
+- `agent/`: Rust workspace and MSI build script
+
+**Prerequisites from Nexity:**
+- VPS (Ubuntu 24.04, 4 vCPU / 8 GB / 250 GB)
+- DNS A record for `argus.nexityservices.com`
+- Authenticode code-signing certificate
+- SMTP credentials (e.g. Brevo)
+- Backblaze B2 bucket for backups
