@@ -1,4 +1,4 @@
-/* Argus dashboard behaviour: off-canvas menu, screenshot lightbox, auto-submitting date picker.
+/* Argus dashboard behaviour: off-canvas menu, screenshot lightbox, auto-submitting date picker, timeline seek.
    Every feature degrades to plain links and forms without JavaScript. */
 (function () {
   "use strict";
@@ -57,6 +57,20 @@
       setNav(false);
       return;
     }
+    // Day timeline: a pointer click opens the recording at the exact moment clicked. Keyboard and no-JS
+    // users follow the segment link (its start) or the "Watch" links in the events table.
+    var seekBar = target.closest("[data-seek-url]");
+    if (seekBar && event.detail > 0) {
+      var rect = seekBar.getBoundingClientRect();
+      var dayStart = parseFloat(seekBar.getAttribute("data-day-start"));
+      var dayEnd = parseFloat(seekBar.getAttribute("data-day-end"));
+      if (rect.width > 0 && dayEnd > dayStart) {
+        var share = Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width));
+        event.preventDefault();
+        window.location.assign(seekBar.getAttribute("data-seek-url") + "?at=" + Math.floor(dayStart + share * (dayEnd - dayStart)));
+        return;
+      }
+    }
     var shot = target.closest("[data-lightbox]");
     if (shot && openLightbox(shot)) {
       event.preventDefault();
@@ -78,6 +92,20 @@
     var input = event.target;
     if (input.matches("[data-autosubmit]") && input.form && input.value) {
       input.form.requestSubmit();
+      return;
+    }
+    // Alerts list: "select all on this page" ticks every alert checkbox in the same form.
+    if (input.matches("[data-check-all]") && input.form) {
+      Array.prototype.forEach.call(input.form.querySelectorAll('input[type="checkbox"][name="ids"]'), function (box) {
+        box.checked = input.checked;
+      });
+    }
+  });
+  // Forms with data-confirm (deleting an alert rule) ask first. Without JS they submit directly.
+  document.addEventListener("submit", function (event) {
+    var question = event.target.getAttribute && event.target.getAttribute("data-confirm");
+    if (question && !window.confirm(question)) {
+      event.preventDefault();
     }
   });
 })();

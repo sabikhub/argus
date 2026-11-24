@@ -184,7 +184,7 @@ argus-session (per user session, hidden)  --WebRTC-->  ├─ SeaweedFS (S3 API)
 
 **Dashboard:**
 - Session auth plus CSRF, with HTMX endpoints under `/app/…`.
-- JSON under `/api/v1/…` for the video player, timeline and live view.
+- JSON under `/app/api/v1/…` (session auth, same scoping as the pages): `employees/<id>/recording-events?segment=<pk>` gives the player's event track. Live view comes later.
 - `WS /ws/dashboard` for presence and alert push.
 
 ### 5.4 Background jobs (Celery beat)
@@ -210,15 +210,15 @@ All screens are mobile-responsive: tables collapse to cards and the sidebar beco
 1. **Overview:** online-now tiles (current app, status), today's productive/idle totals, top apps and domains, recent alerts. Status is online or idle from the newest activity event that ended in the last 5 min, **away** when the device is connected (open session, device online) but no event ended in that time, and offline otherwise. The live part refreshes every 30 s while the tab is visible.
 2. **Employees:** list with department filter, status, hours today, productivity %.
 3. **Employee detail tabs:**
-   - Timeline: day bar coloured by category, click to seek video
-   - Recordings: MP4 segment player with event track, 1–16× speed, multi-monitor switch
+   - Timeline: day bar coloured by category; a click opens Recordings at that moment (`employees/<id>/seek?at=<unix s>` uses the activity event's session and `video_at`, else the employee's segment covering the moment)
+   - Recordings: MP4 segment player (native `<video>`, source `/app/media/video/<pk>`: audited, `no-store`, 300 s presigned URL; first-frame thumbnails at `/app/media/video/<pk>/thumb`, not audited). Event track under the video (click to seek), 1–16× speed, multi-monitor switch at the same moment, prev/next and auto-advance on the same monitor, deep links `?segment=<pk>&t=<s>`. A day's segments are those that start in it
    - Screenshots: gallery of 320 px thumbnails (`?size=thumb`, falls back to the full image until the thumbnail exists) and a full-size lightbox (`?open=1`, audited, `no-store`)
    - Activity: apps and domains with time
-   - Keystrokes: blocks by window, with search
+   - Keystrokes: blocks grouped into consecutive runs of the same window (app + title + url), with the Search page's query syntax; text shown escaped and wrapped; one audit row per view (date, query)
    - Live: WebRTC view, Lock PC and Log off buttons
-4. **Search:** full-text across ScreenText and KeystrokeBlock, filtered by employee and date. Each hit shows a thumbnail and a jump-to-video link.
+4. **Search:** full-text across ScreenText and KeystrokeBlock in the current company, filtered by kind, employee and company-local dates. The newest 50 hits; each shows a thumbnail, the snippet with escaped highlights and a jump-to-video link. One audit row per search.
 5. **Reports:** productivity, apps/web and attendance (first/last activity), by employee, department and range. CSV and PDF export (WeasyPrint).
-6. **Alerts:** list (acknowledge) and rules editor.
+6. **Alerts:** list (filters, 50 per page, bulk acknowledge), detail (evidence screenshot, recording at the moment, acknowledge) and a rules editor for company admins (fields per rule type from `alerts/params.py`). The sidebar shows the number of open alerts in the viewer's scope.
 7. **Settings:**
    - Productivity rules, privacy list, capture intervals, retention, stealth flag, uninstall password
    - Devices (revoke) and installer download (new token per download)
@@ -235,6 +235,7 @@ UI language is English; strings are wrapped for i18n so Bangla can be added late
 - 2FA (TOTP) is required for company_admin and super_admin.
 - Login rate limit with `django-axes`. Secure, HttpOnly, SameSite=Lax cookies.
 - Every view of recordings, live view, keystrokes, search and screenshots is written to the audit log, as are sign-in, sign-out, 2FA setup, rejected 2FA codes and super-admin company switches. `login` is written only when sign-in is complete (after the second factor, or after the password for a manager without one); `password_ok` records a password accepted while the second factor is still pending. Each full-size screenshot open is audited; gallery thumbnails are covered by the one audit row per viewed day.
+- Audit actions for the data screens: `video_view` (each playback; one row per viewer and segment per minute, because browsers can fetch one video URL more than once), `keystrokes_view` (each page view, with date and query), `search` (query, filters, result count), `alert_ack` (one row per alert acknowledged), `alert_rule_change` (create, update, toggle, delete, with the new values).
 - Sign-in emails are case-insensitive (stored lower case, unique on `lower(email)`, lockouts keyed on the lower-cased email).
 - Dashboard responses under `/app/` are sent `Cache-Control: no-cache, no-store, must-revalidate, private` (the media redirect sets its own), and htmx's history cache is off.
 - Client IPs (audit and login throttling) come from REMOTE_ADDR; X-Forwarded-For is trusted only from `ARGUS_TRUSTED_PROXIES` (Caddy). The list is parsed at startup; a malformed entry stops the process with `ImproperlyConfigured`.

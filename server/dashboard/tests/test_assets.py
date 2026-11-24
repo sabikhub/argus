@@ -72,3 +72,9 @@ def test_css_has_away_status_tap_sized_name_links_and_wrapping_headings():
     assert ".dot-away" in css
     assert ".table a.cell-link" in css and "min-height: var(--tap)" in css
     assert "h1, h2 { margin: 0 0 0.5rem; line-height: 1.25; overflow-wrap: anywhere; }" in css
+
+
+def test_css_has_no_stray_markdown_fence_lines():
+    with open(finders.find("dashboard/argus.css"), encoding="utf-8") as fh:
+        bad = [n for n, line in enumerate(fh, 1) if line.lstrip().startswith("`")]
+    assert bad == []

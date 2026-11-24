@@ -1,0 +1,47 @@
+{% extends "dashboard/app.html" %}
+{% load i18n %}
+{% block title %}{% translate "Alert rules" %} · Argus{% endblock %}
+{% block content %}
+<p><a class="back" href="{% url 'dashboard:alerts' %}">‹ {% translate "Alerts" %}</a></p>
+<div class="page-head">
+  <h1>{% translate "Alert rules" %}</h1>
+  <a class="btn btn-primary" href="{% url 'dashboard:alert_rule_new' %}">{% translate "New rule" %}</a>
+</div>
+{% if rules %}
+<table class="table stack">
+  <thead>
+    <tr>
+      <th scope="col">{% translate "Name" %}</th>
+      <th scope="col">{% translate "Type" %}</th>
+      <th scope="col">{% translate "Severity" %}</th>
+      <th scope="col">{% translate "Status" %}</th>
+      <th scope="col"><span class="visually-hidden">{% translate "Actions" %}</span></th>
+    </tr>
+  </thead>
+  <tbody>
+    {% for rule in rules %}
+    <tr>
+      <td data-label="{% translate 'Name' %}"><a class="cell-link" href="{% url 'dashboard:alert_rule_edit' rule.pk %}">{{ rule.name }}</a></td>
+      <td data-label="{% translate 'Type' %}">{{ rule.get_type_display }}</td>
+      <td data-label="{% translate 'Severity' %}"><span class="badge sev sev-{{ rule.severity }}"><span class="swatch" aria-hidden="true"></span>{{ rule.get_severity_display }}</span></td>
+      <td data-label="{% translate 'Status' %}">{% if rule.active %}{% translate "On" %}{% else %}{% translate "Off" %}{% endif %}</td>
+      <td data-label="{% translate 'Actions' %}">
+        <div class="row-actions">
+          <form method="post" action="{% url 'dashboard:alert_rule_toggle' rule.pk %}">
+            {% csrf_token %}
+            <button class="btn" type="submit">{% if rule.active %}{% translate "Turn off" %}{% else %}{% translate "Turn on" %}{% endif %}</button>
+          </form>
+          <form method="post" action="{% url 'dashboard:alert_rule_delete' rule.pk %}" data-confirm="{% translate 'Delete this rule? Alerts it already raised are kept.' %}">
+            {% csrf_token %}
+            <button class="btn btn-danger" type="submit">{% translate "Delete" %}</button>
+          </form>
+        </div>
+      </td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<p class="empty">{% translate "No rules yet." %}</p>
+{% endif %}
+{% endblock %}

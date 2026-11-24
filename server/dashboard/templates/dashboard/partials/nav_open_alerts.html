@@ -1,0 +1,1 @@
+{% load i18n %}<span id="nav-open-alerts" class="count-slot"{% if oob %} hx-swap-oob="true"{% endif %}>{% with open_alerts=nav_open_alerts %}{% if open_alerts %} <span class="count">{{ open_alerts }}<span class="visually-hidden"> {% translate "unacknowledged" %}</span></span>{% endif %}{% endwith %}</span>

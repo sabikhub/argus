@@ -1,0 +1,15 @@
+<div class="field{% if field.widget_type == 'checkbox' %} field-check{% endif %}">
+  {% if field.widget_type == "checkbox" %}
+  <label class="check">{{ field }} {{ field.label }}</label>
+  {% elif field.widget_type == "checkboxselectmultiple" %}
+  <fieldset class="choices">
+    <legend>{{ field.label }}</legend>
+    {% for choice in field %}<label class="check">{{ choice.tag }} {{ choice.choice_label }}</label>{% endfor %}
+  </fieldset>
+  {% else %}
+  {{ field.label_tag }}
+  {{ field }}
+  {% endif %}
+  {% if field.help_text %}<span class="muted help">{{ field.help_text }}</span>{% endif %}
+  {% if field.errors %}<ul class="errors">{% for error in field.errors %}<li>{{ error }}</li>{% endfor %}</ul>{% endif %}
+</div>

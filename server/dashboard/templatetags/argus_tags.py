@@ -1,4 +1,8 @@
+import re
+
 from django import template
+from django.utils.html import escape
+from django.utils.safestring import mark_safe
 from django.utils.translation import gettext as _
 
 register = template.Library()
@@ -33,3 +37,14 @@ def minutes(delta):
         return int(delta.total_seconds() // 60)
     except AttributeError:
         return ""
+
+
+_MARKED = re.compile("«([^«»]*)»")
+
+
+@register.filter
+def snippet(text):
+    """A search headline as HTML: the whole text is escaped first, then each «match» pair becomes
+    <mark>match</mark>. The text was typed or shown on the monitored PC, so escaping must come before any
+    markup is added. A lone « or » stays as text."""
+    return mark_safe(_MARKED.sub(r"<mark>\1</mark>", escape(text or "")))

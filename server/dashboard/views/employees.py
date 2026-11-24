@@ -13,17 +13,23 @@ from dashboard.scoping import departments_for, get_scoped_or_404, scoped
 from dashboard.services.days import local_today, parse_day
 from dashboard.services.durations import durations_by
 from dashboard.services.employees import employee_rows
+from dashboard.services.keystrokes import MAX_BLOCKS, day_blocks, group_by_window
 from dashboard.services.presence import presence_for
 from dashboard.services.timeline import day_timeline
-from monitoring.models import ActivityEvent, Employee
+from monitoring.models import ActivityEvent, Employee, KeystrokeBlock
 
 
-def _detail(request, pk, tab):
-    """The employee (404 outside the viewer's scope), the chosen local day, and the shared tab context."""
-    employee = get_scoped_or_404(Employee.objects.select_related("department", "company"), request, pk=pk)
+def employee_or_404(request, pk):
+    """The employee, or a 404 when they are outside the viewer's scope."""
+    return get_scoped_or_404(Employee.objects.select_related("department", "company"), request, pk=pk)
+
+
+def tab_context(request, employee, tab, day=None):
+    """(day, context) shared by every employee tab. `day` defaults to `?date` (see parse_day)."""
     now = timezone.now()
     today = local_today(request.company, now)
-    day = parse_day(request.GET.get("date"), request.company, now)
+    if day is None:
+        day = parse_day(request.GET.get("date"), request.company, now)
     context = {
         "nav": "employees",
         "tab": tab,
@@ -34,12 +40,20 @@ def _detail(request, pk, tab):
         "prev_day": day - timedelta(days=1),
         "next_day": day + timedelta(days=1) if day < today else None,
     }
+    return day, context
+
+
+def _detail(request, pk, tab):
+    """The employee (404 outside the viewer's scope), the chosen local day, and the shared tab context."""
+    employee = employee_or_404(request, pk)
+    day, context = tab_context(request, employee, tab)
     return employee, day, context
 
 
 def employee_timeline(request, pk):
     employee, day, context = _detail(request, pk, "timeline")
     context["timeline"] = day_timeline(employee, scoped(ActivityEvent.objects.all(), request), day)
+    context["day_start"], context["day_end"] = day_bounds(day, request.company.timezone)
     return render(request, "dashboard/employees/timeline.html", context)
 
 
@@ -96,3 +110,24 @@ def employee_list(request):
     response = render(request, template, context)
     patch_vary_headers(response, ["HX-Request"])
     return response
+
+
+MAX_QUERY = 200
+
+
+def employee_keystrokes(request, pk):
+    """The day's typed text by window, optionally filtered by `q`. Every view is audited."""
+    employee, day, context = _detail(request, pk, "keystrokes")
+    start, end = day_bounds(day, request.company.timezone)
+    q = (request.GET.get("q") or "").strip()[:MAX_QUERY]
+    blocks, truncated = day_blocks(scoped(KeystrokeBlock.objects.filter(employee=employee), request), start, end, q)
+    context.update(q=q, groups=group_by_window(blocks), truncated=truncated, max_blocks=MAX_BLOCKS)
+    audit(
+        request,
+        AuditLog.Action.KEYSTROKES_VIEW,
+        target=f"employee:{employee.pk}",
+        date=day.isoformat(),
+        q=q,
+        count=len(blocks),
+    )
+    return render(request, "dashboard/employees/keystrokes.html", context)

@@ -11,8 +11,10 @@
 </div>
 <nav class="tabs" aria-label="{% translate 'Employee views' %}">
   <a href="{% url 'dashboard:employee_timeline' employee.pk %}?date={{ day|date:'Y-m-d' }}"{% if tab == "timeline" %} aria-current="page"{% endif %}>{% translate "Timeline" %}</a>
-  <a href="{% url 'dashboard:employee_activity' employee.pk %}?date={{ day|date:'Y-m-d' }}"{% if tab == "activity" %} aria-current="page"{% endif %}>{% translate "Activity" %}</a>
+  <a href="{% url 'dashboard:employee_recordings' employee.pk %}?date={{ day|date:'Y-m-d' }}"{% if tab == "recordings" %} aria-current="page"{% endif %}>{% translate "Recordings" %}</a>
   <a href="{% url 'dashboard:employee_screenshots' employee.pk %}?date={{ day|date:'Y-m-d' }}"{% if tab == "screenshots" %} aria-current="page"{% endif %}>{% translate "Screenshots" %}</a>
+  <a href="{% url 'dashboard:employee_activity' employee.pk %}?date={{ day|date:'Y-m-d' }}"{% if tab == "activity" %} aria-current="page"{% endif %}>{% translate "Activity" %}</a>
+  <a href="{% url 'dashboard:employee_keystrokes' employee.pk %}?date={{ day|date:'Y-m-d' }}"{% if tab == "keystrokes" %} aria-current="page"{% endif %}>{% translate "Keystrokes" %}</a>
 </nav>
 <div class="datebar">
   <a class="btn" href="?date={{ prev_day|date:'Y-m-d' }}" aria-label="{% translate 'Previous day' %}">‹</a>

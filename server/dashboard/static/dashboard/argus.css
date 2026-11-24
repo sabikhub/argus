@@ -220,3 +220,106 @@ details > summary { padding: 0.625rem 0; font-weight: 600; cursor: pointer; }
   .stats { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .grid-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+/* Plan 4b. Recordings: a full-width player, speed and monitor buttons, and an event strip that scrolls
+   sideways inside its own box (never the page). */
+.notice { margin: 0 0 1rem; padding: 0.625rem 0.875rem; border-radius: var(--radius-sm); background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.player { display: grid; gap: 0.75rem; }
+.player .page-head { margin-bottom: 0; }
+.video { display: block; width: 100%; height: auto; max-height: 70vh; aspect-ratio: 16 / 9; border-radius: var(--radius-sm); background: #000; object-fit: contain; }
+.player-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem; }
+.step, .speed, .monitor-switch { display: flex; flex-wrap: wrap; gap: 0.375rem; }
+.speed .btn { padding: 0 0.625rem; font-variant-numeric: tabular-nums; }
+.speed .btn[aria-pressed="true"], .monitor-switch .btn[aria-current="true"] { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent); }
+.event-strip { position: relative; max-width: 100%; overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; border-radius: var(--radius-sm); background: var(--surface-2); -webkit-overflow-scrolling: touch; }
+.event-strip[hidden] { display: none; }
+.event-track { position: relative; min-width: 100%; height: var(--tap); }
+.ev { position: absolute; top: 6px; bottom: 6px; min-width: 6px; padding: 0; border: 0; border-radius: 3px; background: var(--c, var(--neutral)); opacity: 0.8; cursor: pointer; }
+.ev.cat-idle { background: repeating-linear-gradient(135deg, var(--idle) 0 3px, color-mix(in srgb, var(--idle) 35%, transparent) 3px 6px); }
+.ev:hover, .ev.is-current { top: 0; bottom: 0; opacity: 1; }
+.ev.is-current { outline: 2px solid var(--text); outline-offset: -2px; }
+.playhead { position: absolute; top: 0; bottom: 0; left: 0; z-index: 1; border-left: 2px solid var(--danger); pointer-events: none; }
+.now-event { min-height: 1.5em; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.monitor-head { margin: 1rem 0 0.5rem; font-size: 0.9375rem; }
+.segments a[aria-current="true"] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.thumb-placeholder { display: block; aspect-ratio: 16 / 10; background: repeating-linear-gradient(135deg, var(--surface-2) 0 8px, var(--border) 8px 16px); }
+
+/* Plan 4b. Timeline: the activity bar is clickable (opens the recording at that moment). */
+.timeline-seek { cursor: pointer; }
+.timeline-seek .seg:hover { filter: brightness(1.15); }
+
+
+/* Plan 4b. Form controls used by the new pages (search boxes, numbers, text areas). 16px text, so iOS does not zoom. */
+input[type="search"], input[type="number"], textarea {
+  width: 100%; min-height: var(--tap); padding: 0 0.75rem; border: 1px solid var(--border); border-radius: var(--radius-sm);
+  background: var(--surface); color: var(--text); font: inherit;
+}
+textarea { min-height: 6rem; padding: 0.5rem 0.75rem; resize: vertical; }
+
+/* Plan 4b. Keystrokes: window groups with the typed text wrapped, never widening the page. */
+.filter-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
+.filter-bar input[type="search"] { flex: 1 1 12rem; min-width: 0; }
+.keys-head { display: grid; gap: 0.125rem; margin-bottom: 0.5rem; }
+.keys-head h2 { margin: 0; font-size: 1rem; }
+.keys-time { color: var(--muted); font-size: 0.8125rem; font-variant-numeric: tabular-nums; }
+.keys-title, .keys-url { margin: 0; overflow-wrap: anywhere; }
+.keys-url { font-size: 0.8125rem; }
+.keys-block { display: grid; gap: 0.25rem; padding: 0.5rem 0; border-top: 1px solid var(--border); }
+.keys-at { font-size: 0.75rem; font-variant-numeric: tabular-nums; }
+.keys-text { margin: 0; font: 0.9375rem/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+
+
+/* Plan 4b. Search: the form flows from one column on phones to a row on wide screens; hits are cards
+   with an optional thumbnail beside them on desktop. */
+.search-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr)); gap: 0 0.75rem; align-items: end; }
+.search-form .search-q { grid-column: 1 / -1; }
+.form-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; padding-bottom: 1rem; }
+.help { font-size: 0.8125rem; }
+.hits { display: grid; gap: 0.75rem; margin: 0 0 1rem; padding: 0; list-style: none; }
+.hit { display: grid; gap: 0.75rem; }
+.hit-thumb { display: block; overflow: hidden; border: 1px solid var(--border); border-radius: var(--radius-sm); }
+.hit-thumb img { display: block; width: 100%; height: auto; aspect-ratio: 16 / 10; object-fit: cover; background: var(--surface-2); }
+.hit-body { display: grid; gap: 0.375rem; min-width: 0; justify-items: start; }
+.hit-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.5rem; }
+.hit-meta time { color: var(--muted); font-size: 0.875rem; font-variant-numeric: tabular-nums; }
+.hit-window, .hit-snippet { margin: 0; overflow-wrap: anywhere; }
+.hit-snippet mark { padding: 0 0.125rem; border-radius: 3px; background: color-mix(in srgb, var(--idle) 40%, transparent); color: inherit; }
+@media (min-width: 768px) {
+  .hit.has-thumb { grid-template-columns: minmax(0, 13rem) minmax(0, 1fr); align-items: start; }
+}
+
+/* Plan 4b. Alerts: filters, the bulk bar, checkbox tap targets, the pager, fact lists, the sidebar count,
+   and flash messages. */
+.filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr)); gap: 0 0.75rem; align-items: end; }
+.bulk-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem; margin-bottom: 0.5rem; }
+.check { display: inline-flex; align-items: center; gap: 0.5rem; min-width: var(--tap); min-height: var(--tap); cursor: pointer; }
+.check input { width: 1.25rem; height: 1.25rem; margin: 0; accent-color: var(--accent); }
+.pager { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0.75rem; margin: 1rem 0; }
+.back { display: inline-flex; align-items: center; min-height: var(--tap); }
+.facts { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.125rem; margin: 0; }
+.facts dt { margin-top: 0.5rem; color: var(--muted); font-size: 0.8125rem; }
+.facts dd { margin: 0; overflow-wrap: anywhere; }
+.fact-text { white-space: pre-wrap; }
+.evidence { display: block; margin-bottom: 0.75rem; overflow: hidden; border: 1px solid var(--border); border-radius: var(--radius-sm); }
+.evidence img { display: block; width: 100%; height: auto; aspect-ratio: 16 / 10; object-fit: cover; background: var(--surface-2); }
+.ack-done { display: flex; align-items: center; gap: 0.5rem; margin: 0; }
+.nav .count-slot { display: contents; }
+.nav .count { margin-left: auto; padding: 0 0.5rem; border-radius: 999px; background: var(--danger); color: var(--surface); font-size: 0.75rem; font-weight: 700; line-height: 1.5rem; }
+.messages { margin: 0 0 1rem; padding: 0; list-style: none; }
+.messages li { padding: 0.625rem 0.875rem; border-radius: var(--radius-sm); background: color-mix(in srgb, var(--productive) 14%, transparent); }
+@media (min-width: 768px) {
+  .facts { grid-template-columns: minmax(0, 10rem) minmax(0, 1fr); gap: 0.5rem 1rem; }
+  .facts dt { margin-top: 0; }
+}
+
+/* Plan 4b. Alert rules: a one-column form, checkbox groups, row actions that wrap, the type chooser. */
+.rule-form { max-width: 40rem; }
+.field-check label, .choices label { font-weight: 400; }
+.choices { display: grid; gap: 0; margin: 0; padding: 0; border: 0; }
+.choices legend { margin-bottom: 0.25rem; padding: 0; font-size: 0.9375rem; font-weight: 500; }
+.row-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.row-actions form { margin: 0; }
+.btn-danger { border-color: var(--danger); color: var(--danger); }
+.type-list { display: grid; gap: 0.5rem; margin: 0; padding: 0; list-style: none; }
+.type-list a { display: flex; align-items: center; min-height: var(--tap); color: var(--text); font-weight: 600; text-decoration: none; }
+.type-list a:hover { border-color: var(--accent); }

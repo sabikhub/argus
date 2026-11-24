@@ -1,0 +1,59 @@
+{% extends "dashboard/employees/detail_base.html" %}
+{% load i18n l10n static %}
+{% block scripts %}<script src="{% static 'dashboard/player.js' %}" defer></script>{% endblock %}
+{% block tab %}
+{% if missing %}
+<p class="notice">{% translate "No recording covers that moment." %} {% translate "These are the day's recordings." %}</p>
+{% endif %}
+{% if player %}
+<section class="card section player" aria-labelledby="h-player" data-player
+         data-events-url="{% url 'dashboard:recording_events' employee.pk %}?segment={{ player.current.pk }}"
+         data-segment-start="{{ player.current.start|date:'U' }}" data-duration="{{ player.duration_s|unlocalize }}" data-t="{{ player.t|unlocalize }}"{% if player.next %}
+         data-next-url="{% url 'dashboard:employee_recordings' employee.pk %}?segment={{ player.next.pk }}"{% endif %}{% if autoplay %} data-autoplay{% endif %}>
+  <div class="page-head">
+    <h2 id="h-player">{% blocktranslate trimmed with start=player.current.start|time:"H:i" end=player.current.end|time:"H:i" %}Recording {{ start }}–{{ end }}{% endblocktranslate %}</h2>
+    {% if player.monitors|length > 1 %}
+    <nav class="monitor-switch" aria-label="{% translate 'Monitor' %}">
+      {% for switch in player.switches %}
+      <a class="btn" href="{% url 'dashboard:employee_seek' employee.pk %}?at={{ player.current.start|date:'U' }}&amp;monitor={{ switch.monitor.number|unlocalize }}" data-switch-seek{% if switch.current %} aria-current="true"{% endif %}>{% blocktranslate with n=switch.monitor.label %}Monitor {{ n }}{% endblocktranslate %}</a>
+      {% endfor %}
+    </nav>
+    {% endif %}
+  </div>
+  <video class="video" controls muted playsinline preload="none" src="{% url 'dashboard:video_media' player.current.pk %}"{% if player.current.thumb_key %} poster="{% url 'dashboard:video_thumb' player.current.pk %}"{% endif %}>
+    {% translate "Your browser cannot play this recording." %}
+  </video>
+  <div class="player-bar">
+    <div class="step">
+      {% if player.prev %}<a class="btn" href="?segment={{ player.prev.pk }}" rel="prev">‹ {% translate "Previous" %}</a>{% else %}<span class="btn" aria-disabled="true">‹ {% translate "Previous" %}</span>{% endif %}
+      {% if player.next %}<a class="btn" href="?segment={{ player.next.pk }}" rel="next">{% translate "Next" %} ›</a>{% else %}<span class="btn" aria-disabled="true">{% translate "Next" %} ›</span>{% endif %}
+    </div>
+    <div class="speed" role="group" aria-label="{% translate 'Playback speed' %}">
+      {% for rate in speeds %}<button class="btn" type="button" data-speed="{{ rate }}" aria-pressed="{% if rate == 1 %}true{% else %}false{% endif %}">{{ rate }}×</button>{% endfor %}
+    </div>
+  </div>
+  <div class="event-strip" data-event-strip tabindex="0" role="group" aria-label="{% translate 'What was on screen. Choose an event to jump to it.' %}">
+    <div class="event-track" data-event-track><span class="playhead" data-playhead aria-hidden="true"></span></div>
+  </div>
+  <p class="now-event muted" data-now-event aria-live="polite"></p>
+</section>
+<section class="card section" aria-labelledby="h-segments">
+  <h2 id="h-segments">{% translate "Recordings on this day" %}</h2>
+  {% for monitor in player.monitors %}
+  {% if player.monitors|length > 1 %}<h3 class="monitor-head">{% blocktranslate with n=monitor.label %}Monitor {{ n }}{% endblocktranslate %}</h3>{% endif %}
+  <ul class="gallery segments">
+    {% for s in monitor.segments %}
+    <li>
+      <a href="?segment={{ s.pk }}"{% if s.pk == player.current.pk %} aria-current="true"{% endif %}>
+        {% if s.thumb_key %}<img src="{% url 'dashboard:video_thumb' s.pk %}" loading="lazy" decoding="async" width="320" height="180" alt="">{% else %}<span class="thumb-placeholder" aria-hidden="true"></span>{% endif %}
+        <span class="cap">{{ s.start|time:"H:i" }}–{{ s.end|time:"H:i" }}</span>
+      </a>
+    </li>
+    {% endfor %}
+  </ul>
+  {% endfor %}
+</section>
+{% else %}
+<p class="empty">{% translate "No recordings on this day." %}</p>
+{% endif %}
+{% endblock %}

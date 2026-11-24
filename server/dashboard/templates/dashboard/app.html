@@ -16,6 +16,8 @@
     <nav class="nav" aria-label="{% translate 'Main' %}">
       <a href="{% url 'dashboard:overview' %}"{% if nav == "overview" %} aria-current="page"{% endif %}>{% translate "Overview" %}</a>
       <a href="{% url 'dashboard:employees' %}"{% if nav == "employees" %} aria-current="page"{% endif %}>{% translate "Employees" %}</a>
+      <a href="{% url 'dashboard:search' %}"{% if nav == "search" %} aria-current="page"{% endif %}>{% translate "Search" %}</a>
+      <a href="{% url 'dashboard:alerts' %}"{% if nav == "alerts" %} aria-current="page"{% endif %}>{% translate "Alerts" %}{% include "dashboard/partials/nav_open_alerts.html" with oob=False %}</a>
     </nav>
     <div class="account">
       <span class="who">{{ request.user.email }}<br><span class="muted">{{ request.user.get_role_display }}</span></span>
@@ -32,6 +34,11 @@
     </div>
   </aside>
   <main class="main" id="main">
+    {% if messages %}
+    <ul class="messages" role="status">
+      {% for message in messages %}<li>{{ message }}</li>{% endfor %}
+    </ul>
+    {% endif %}
     {% block content %}{% endblock %}
   </main>
 </div>
