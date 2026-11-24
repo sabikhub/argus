@@ -52,3 +52,13 @@ def enroll(request):
         },
         status=status.HTTP_201_CREATED,
     )
+
+
+from devices.auth import DeviceAuthentication, IsDevice
+
+
+@api_view(["GET"])
+@authentication_classes([DeviceAuthentication])
+@permission_classes([IsDevice])
+def agent_config(request):
+    return Response(build_agent_config(request.auth.company))
