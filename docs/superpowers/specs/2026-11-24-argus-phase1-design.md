@@ -34,7 +34,7 @@
 | Roles | super_admin (Nexity), company_admin, manager (sees only assigned employees) |
 | Agent language | Rust |
 | Backend | Django 5 + DRF + Channels, PostgreSQL 16, Redis + Celery, SeaweedFS (S3 API), coturn, Caddy, Docker Compose |
-| Dashboard | Django templates + HTMX + Alpine.js + Tailwind. Mobile-responsive on every screen |
+| Dashboard | Django templates + HTMX 2 (vendored, no CDN) + hand-written CSS and a little vanilla JS, no Node build. Mobile-responsive on every screen |
 | Tenancy | Shared database with a `company_id` foreign key on every table, enforced by a tenant-scoped manager/mixin |
 
 ## 3. Architecture
@@ -158,7 +158,7 @@ argus-session (per user session, hidden)  --WebRTC-->  ├─ SeaweedFS (S3 API)
   - `company`, `rule`, `employee`, `device`, `session` (source Windows session, so remapping a Windows account re-attributes `employee`), `created_at`, `occurred_at`, `details`, `evidence_screenshot`, `acknowledged_by`, `acknowledged_at`
   - `dedupe_key`, unique per company, names the condition, not the row: keyword and tamper alerts once per rule, session (and tamper kind) and 15-minute bucket; offline once per outage; unproductive once per employee per day. Re-evaluation never duplicates.
   - `notified_at`, `notify_attempts` (email retried up to 10 attempts within 24 h)
-- **AuditLog:** `company`, `user`, `action`, `target`, `ip`, `at`
+- **AuditLog:** `company`, `user`, `action`, `target`, `ip`, `at`, `extra` (JSON). Append-only (read-only admin); `company` and `user` are SET_NULL so the trail survives deletions
 
 **Tenant isolation:**
 - Every tenant model inherits `TenantModel` with a `company` FK.
@@ -232,7 +232,9 @@ UI language is English; strings are wrapped for i18n so Bangla can be added late
 - Device keys are derived from a server secret (never stored); revocation via Device.revoked. Enrolment tokens expire (7 days default) and can be revoked.
 - 2FA (TOTP) is required for company_admin and super_admin.
 - Login rate limit with `django-axes`. Secure, HttpOnly, SameSite=Lax cookies.
-- Every view of recordings, live view, keystrokes and search is written to the audit log.
+- Every view of recordings, live view, keystrokes, search and screenshots is written to the audit log, as are sign-in, sign-out, 2FA setup, rejected 2FA codes and super-admin company switches.
+- Client IPs (audit and login throttling) come from REMOTE_ADDR; X-Forwarded-For is trusted only from `ARGUS_TRUSTED_PROXIES` (Caddy).
+- The Django admin requires the same verified second factor as the dashboard (`OTPAdminSite`).
 - Nightly `pg_dump` to off-server object storage (Backblaze B2), using a script the user runs on the VPS.
 
 ## 8. Error handling
