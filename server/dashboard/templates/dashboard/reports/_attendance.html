@@ -1,0 +1,29 @@
+{% load i18n argus_tags %}
+{% if rows %}
+<table class="table stack">
+  <thead>
+    <tr>
+      <th scope="col">{% translate "Employee" %}</th>
+      <th scope="col">{% translate "Department" %}</th>
+      <th scope="col">{% translate "Date" %}</th>
+      <th scope="col" class="num">{% translate "First activity" %}</th>
+      <th scope="col" class="num">{% translate "Last activity" %}</th>
+      <th scope="col" class="num">{% translate "Active" %}</th>
+    </tr>
+  </thead>
+  <tbody>
+    {% for row in rows %}
+    <tr>
+      <td data-label="{% translate 'Employee' %}">{{ row.employee }}</td>
+      <td data-label="{% translate 'Department' %}">{{ row.department|default:"—" }}</td>
+      <td data-label="{% translate 'Date' %}">{{ row.date|date:"D j M" }}</td>
+      <td class="num" data-label="{% translate 'First activity' %}">{{ row.first|date:"H:i" }}</td>
+      <td class="num" data-label="{% translate 'Last activity' %}">{{ row.last|date:"H:i" }}</td>
+      <td class="num" data-label="{% translate 'Active' %}">{{ row.active_s|hm }}</td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<p class="empty">{% translate "No activity in this range." %}</p>
+{% endif %}

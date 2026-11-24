@@ -1,0 +1,9 @@
+{% load i18n argus_tags %}<tr>
+  <td data-label="{{ group_label }}">{{ row.label }}</td>
+  {% if query.group == "department" %}<td class="num" data-label="{% translate 'Employees' %}">{{ row.employees }}</td>{% endif %}
+  <td class="num" data-label="{% translate 'Productive' %}">{{ row.productive_s|hm }}</td>
+  <td class="num" data-label="{% translate 'Unproductive' %}">{{ row.unproductive_s|hm }}</td>
+  <td class="num" data-label="{% translate 'Neutral' %}">{{ row.neutral_s|hm }}</td>
+  <td class="num" data-label="{% translate 'Idle' %}">{{ row.idle_s|hm }}</td>
+  <td class="num" data-label="{% translate 'Productivity' %}">{{ row.productivity|pct }}</td>
+</tr>

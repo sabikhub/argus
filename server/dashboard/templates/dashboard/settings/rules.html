@@ -1,0 +1,50 @@
+{% extends "dashboard/app.html" %}
+{% load i18n %}
+{% block title %}{% translate "Productivity rules" %} · Argus{% endblock %}
+{% block content %}
+{% include "dashboard/settings/_back.html" %}
+<div class="page-head"><h1>{% translate "Productivity rules" %}</h1></div>
+<p class="muted">{% translate "Anything without a rule counts as neutral. A department's rules win over the company's. After a change, the last 31 days are recalculated within about 10 minutes; older days keep the rules they were counted with." %}</p>
+<form class="card section settings-form" method="post" novalidate>
+  {% csrf_token %}
+  <h2>{% translate "Add a rule" %}</h2>
+  {% include "dashboard/partials/form_fields.html" %}
+  <div class="form-actions"><button class="btn btn-primary" type="submit">{% translate "Add rule" %}</button></div>
+</form>
+{% regroup rules by department as groups %}
+{% for g in groups %}
+<section class="card section">
+  <h2>{% if g.grouper %}{{ g.grouper.name }}{% else %}{% translate "Whole company" %}{% endif %}</h2>
+  <table class="table stack">
+    <thead>
+      <tr>
+        <th scope="col">{% translate "App or website" %}</th>
+        <th scope="col">{% translate "Match" %}</th>
+        <th scope="col">{% translate "Counts as" %}</th>
+        <th scope="col"><span class="visually-hidden">{% translate "Actions" %}</span></th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for rule in g.list %}
+      <tr>
+        <td data-label="{% translate 'App or website' %}"><a class="cell-link" href="{% url 'dashboard:settings_rule_edit' rule.pk %}">{{ rule.pattern }}</a></td>
+        <td data-label="{% translate 'Match' %}">{{ rule.get_match_type_display }}</td>
+        <td data-label="{% translate 'Counts as' %}"><span class="badge"><span class="swatch cat-{{ rule.category }}" aria-hidden="true"></span>{{ rule.get_category_display }}</span></td>
+        <td data-label="{% translate 'Actions' %}">
+          <div class="row-actions">
+            <a class="btn" href="{% url 'dashboard:settings_rule_edit' rule.pk %}">{% translate "Edit" %}</a>
+            <form method="post" action="{% url 'dashboard:settings_rule_delete' rule.pk %}" data-confirm="{% translate 'Delete this rule? The last 31 days are recalculated without it.' %}">
+              {% csrf_token %}
+              <button class="btn btn-danger" type="submit">{% translate "Delete" %}</button>
+            </form>
+          </div>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% empty %}
+<p class="empty">{% translate "No rules yet, so everything counts as neutral." %}</p>
+{% endfor %}
+{% endblock %}

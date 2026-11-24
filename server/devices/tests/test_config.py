@@ -1,4 +1,5 @@
 import pytest
+from django.contrib.auth.hashers import check_password, make_password
 
 from devices.config import build_agent_config
 
@@ -31,3 +32,18 @@ def test_override_does_not_mutate_defaults(company):
     build_agent_config(company)
     company.capture_config = {}
     assert build_agent_config(company)["video"]["fps"] == 1
+
+
+def test_uninstall_hash_is_delivered_for_offline_checks(company):
+    assert build_agent_config(company)["uninstall_password_hash"] == ""
+    company.uninstall_password_hash = make_password("Jessore-mango-river-42", hasher="pbkdf2_sha256")
+    cfg = build_agent_config(company)
+    assert cfg["uninstall_password_hash"].startswith("pbkdf2_sha256$")
+    assert check_password("Jessore-mango-river-42", cfg["uninstall_password_hash"])
+
+
+def test_the_config_endpoint_sends_the_hash(agent, company):
+    company.uninstall_password_hash = make_password("Jessore-mango-river-42", hasher="pbkdf2_sha256")
+    company.save()
+    r = agent.get("/api/agent/config")
+    assert r.status_code == 200 and r.json()["uninstall_password_hash"] == company.uninstall_password_hash

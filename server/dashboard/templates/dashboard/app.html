@@ -18,9 +18,13 @@
       <a href="{% url 'dashboard:employees' %}"{% if nav == "employees" %} aria-current="page"{% endif %}>{% translate "Employees" %}</a>
       <a href="{% url 'dashboard:search' %}"{% if nav == "search" %} aria-current="page"{% endif %}>{% translate "Search" %}</a>
       <a href="{% url 'dashboard:alerts' %}"{% if nav == "alerts" %} aria-current="page"{% endif %}>{% translate "Alerts" %}{% include "dashboard/partials/nav_open_alerts.html" with oob=False %}</a>
+      <a href="{% url 'dashboard:reports' %}"{% if nav == "reports" %} aria-current="page"{% endif %}>{% translate "Reports" %}</a>
+      {% if request.user.role != "manager" %}<a href="{% url 'dashboard:settings' %}"{% if nav == "settings" %} aria-current="page"{% endif %}>{% translate "Settings" %}</a>{% endif %}
+      {% if request.user.role == "super_admin" %}<a href="{% url 'dashboard:superadmin' %}"{% if nav == "superadmin" %} aria-current="page"{% endif %}>{% translate "Admin console" %}</a>{% endif %}
     </nav>
     <div class="account">
       <span class="who">{{ request.user.email }}<br><span class="muted">{{ request.user.get_role_display }}</span></span>
+      <a href="{% url 'dashboard:account_password' %}"{% if nav == "account" %} aria-current="page"{% endif %}>{% translate "Change password" %}</a>
       {% if not request.user.otp_enabled %}
       <a href="{% url 'dashboard:otp_setup' %}">{% translate "Turn on two-factor sign-in" %}</a>
       {% endif %}
@@ -36,7 +40,7 @@
   <main class="main" id="main">
     {% if messages %}
     <ul class="messages" role="status">
-      {% for message in messages %}<li>{{ message }}</li>{% endfor %}
+      {% for message in messages %}<li{% if message.tags %} class="{{ message.tags }}"{% endif %}>{{ message }}</li>{% endfor %}
     </ul>
     {% endif %}
     {% block content %}{% endblock %}

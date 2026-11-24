@@ -8,3 +8,4 @@ django-otp>=1.7.5,<2
 qrcode>=8.2,<9
 django-axes>=9.1,<10
 whitenoise>=6.12,<7
+weasyprint==68.1

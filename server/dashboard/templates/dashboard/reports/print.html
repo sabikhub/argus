@@ -1,0 +1,56 @@
+{% load i18n %}<!doctype html>
+{% get_current_language as LANGUAGE_CODE %}
+<html lang="{{ LANGUAGE_CODE }}">
+<head>
+<meta charset="utf-8">
+<title>{{ title }} · {{ company.name }}</title>
+<style>
+  @page {
+    size: A4 landscape;
+    margin: 14mm 12mm;
+    @bottom-left { content: "Argus"; font-size: 8pt; color: #5b6676; }
+    @bottom-right { content: counter(page) " / " counter(pages); font-size: 8pt; color: #5b6676; }
+  }
+  body { margin: 0; color: #16202a; font-family: "Noto Sans", "Noto Sans Bengali", "DejaVu Sans", sans-serif; font-size: 9pt; line-height: 1.4; }
+  h1 { margin: 0 0 1.5mm; font-size: 15pt; }
+  h2 { margin: 6mm 0 2mm; font-size: 11pt; }
+  .group-head { margin: 4mm 0 1mm; font-size: 9.5pt; }
+  .meta { margin: 0 0 5mm; color: #5b6676; }
+  table { width: 100%; border-collapse: collapse; margin-bottom: 2mm; }
+  thead { display: table-header-group; }
+  tr { page-break-inside: avoid; }
+  th, td { padding: 1.4mm 2mm; border-bottom: 0.3mm solid #dce0e6; text-align: left; vertical-align: top; }
+  th { color: #5b6676; font-size: 7.5pt; font-weight: 600; letter-spacing: 0.03em; text-transform: uppercase; }
+  .num { text-align: right; white-space: nowrap; }
+  tfoot td { border-bottom: 0; font-weight: 700; }
+  .empty { color: #5b6676; }
+  .note { margin: 4mm 0 0; color: #c43c3c; }
+</style>
+</head>
+<body>
+<h1>{{ title }}</h1>
+<p class="meta">
+  {{ company.name }} ·
+  {% blocktranslate with start=query.start|date:"j M Y" end=query.end|date:"j M Y" %}{{ start }} to {{ end }}{% endblocktranslate %} ·
+  {% if query.group == "department" %}{% translate "By department" %}{% else %}{% translate "By employee" %}{% endif %} ·
+  {% blocktranslate with tz=company.timezone %}times in {{ tz }}{% endblocktranslate %} ·
+  {% blocktranslate with at=generated|date:"j M Y H:i" %}made {{ at }}{% endblocktranslate %}
+</p>
+{% if query.kind == "productivity" %}
+{% include "dashboard/reports/_productivity.html" %}
+{% elif query.kind == "apps" %}
+<h2>{% translate "Applications" %}</h2>
+{% include "dashboard/reports/_usage.html" with rows=apps heading=_("Application") %}
+<h2>{% translate "Websites" %}</h2>
+{% include "dashboard/reports/_usage.html" with rows=domains heading=_("Website") %}
+{% else %}
+{% include "dashboard/reports/_attendance.html" %}
+{% endif %}
+{% if cut %}
+<p class="note">{% blocktranslate with n=max_pdf_rows %}Only the first {{ n }} rows are in this PDF. Download the CSV for all of them.{% endblocktranslate %}</p>
+{% endif %}
+{% if query.kind == "apps" %}
+<p class="meta">{% blocktranslate %}The top 15 per row group. The CSV has every app and website.{% endblocktranslate %}</p>
+{% endif %}
+</body>
+</html>

@@ -1,0 +1,14 @@
+{% extends "dashboard/app.html" %}
+{% load i18n %}
+{% block title %}{% translate "Retention" %} · Argus{% endblock %}
+{% block content %}
+{% include "dashboard/settings/_back.html" %}
+<div class="page-head"><h1>{% translate "Retention" %}</h1></div>
+<p class="notice warn">{% translate "Shortening a limit deletes everything older than it at the next nightly clean-up (21:00 UTC). Deleted data cannot be recovered." %}</p>
+<p class="muted">{% blocktranslate with video=current.video_retention_days data=current.data_retention_days %}Now: recordings for {{ video }} days, everything else for {{ data }} days.{% endblocktranslate %}</p>
+<form class="card section settings-form" method="post" novalidate>
+  {% csrf_token %}
+  {% include "dashboard/partials/form_fields.html" %}
+  <div class="form-actions"><button class="btn btn-primary" type="submit">{% translate "Save" %}</button></div>
+</form>
+{% endblock %}

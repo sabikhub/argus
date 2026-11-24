@@ -1,0 +1,42 @@
+{% extends "dashboard/app.html" %}
+{% load i18n %}
+{% block title %}{% translate "Departments" %} · Argus{% endblock %}
+{% block content %}
+{% include "dashboard/settings/_back.html" %}
+<div class="page-head"><h1>{% translate "Departments" %}</h1></div>
+<form class="card section settings-form" method="post" novalidate>
+  {% csrf_token %}
+  <h2>{% translate "Add a department" %}</h2>
+  {% include "dashboard/partials/form_fields.html" %}
+  <div class="form-actions"><button class="btn btn-primary" type="submit">{% translate "Add" %}</button></div>
+</form>
+{% if departments %}
+<table class="table stack">
+  <thead>
+    <tr>
+      <th scope="col">{% translate "Name" %}</th>
+      <th scope="col" class="num">{% translate "Employees" %}</th>
+      <th scope="col" class="num">{% translate "Managers" %}</th>
+      <th scope="col"><span class="visually-hidden">{% translate "Actions" %}</span></th>
+    </tr>
+  </thead>
+  <tbody>
+    {% for d in departments %}
+    <tr>
+      <td data-label="{% translate 'Name' %}"><a class="cell-link" href="{% url 'dashboard:settings_department_edit' d.pk %}">{{ d.name }}</a></td>
+      <td class="num" data-label="{% translate 'Employees' %}">{{ d.staff }}</td>
+      <td class="num" data-label="{% translate 'Managers' %}">{{ d.manager_count }}</td>
+      <td data-label="{% translate 'Actions' %}">
+        <form method="post" action="{% url 'dashboard:settings_department_delete' d.pk %}" data-confirm="{% translate 'Delete this department? Its own productivity rules are deleted too, and its managers no longer see it.' %}">
+          {% csrf_token %}
+          <button class="btn btn-danger" type="submit">{% translate "Delete" %}</button>
+        </form>
+      </td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<p class="empty">{% translate "No departments yet." %}</p>
+{% endif %}
+{% endblock %}

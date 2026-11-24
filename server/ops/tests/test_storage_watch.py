@@ -82,3 +82,14 @@ def test_no_recipients_does_not_suppress_later_alert(agent_session, settings):
     User.objects.create_superuser("root@nexity.test", "pw-1234567!")
     check_storage()
     assert len(mail.outbox) == 1
+
+
+def test_check_storage_keeps_the_measured_usage_for_the_health_page(agent_session, settings):
+    from ops.storage_watch import USAGE_CACHE_KEY
+
+    settings.ARGUS_STORAGE_CAPACITY_BYTES = 1000
+    add_shot(agent_session, 250)
+    before = timezone.now()
+    check_storage()
+    usage = cache.get(USAGE_CACHE_KEY)
+    assert usage["used_bytes"] == 250 and usage["ratio"] == 0.25 and usage["at"] >= before

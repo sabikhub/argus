@@ -13,18 +13,22 @@ DEFAULT_CAPTURE_CONFIG = {
 }
 
 
-def _deep_merge(base: dict, override: dict) -> dict:
+def deep_merge(base: dict, override: dict) -> dict:
+    """`base` with `override` laid over it; nested dicts are merged key by key. Neither input is changed."""
     result = copy.deepcopy(base)
     for key, value in override.items():
         if isinstance(value, dict) and isinstance(result.get(key), dict):
-            result[key] = _deep_merge(result[key], value)
+            result[key] = deep_merge(result[key], value)
         else:
             result[key] = copy.deepcopy(value)
     return result
 
 
 def build_agent_config(company) -> dict:
-    config = _deep_merge(DEFAULT_CAPTURE_CONFIG, company.capture_config or {})
+    config = deep_merge(DEFAULT_CAPTURE_CONFIG, company.capture_config or {})
     config["stealth"] = company.stealth
     config["timezone"] = company.timezone
+    # Django's PBKDF2 hash ("pbkdf2_sha256$<iterations>$<salt>$<base64 sha256>"), so the agent can check an
+    # uninstall password offline. Blank when none is set. Every PC holds it, so the password must be strong.
+    config["uninstall_password_hash"] = company.uninstall_password_hash
     return config

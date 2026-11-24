@@ -1,0 +1,46 @@
+{% extends "dashboard/app.html" %}
+{% load i18n %}
+{% block title %}{{ subject.name }} · Argus{% endblock %}
+{% block content %}
+<p><a class="back" href="{% url 'dashboard:superadmin' %}">‹ {% translate "Companies" %}</a></p>
+<div class="page-head">
+  <h1>{{ subject.name }}</h1>
+  <span class="badge">{% blocktranslate with n=seats_used limit=subject.seat_limit %}{{ n }} of {{ limit }} seats used{% endblocktranslate %}</span>
+</div>
+{% if seats_used > subject.seat_limit %}<p class="notice warn">{% translate "More PCs are enrolled than the seat limit allows. New PCs cannot enrol until some are revoked." %}</p>{% endif %}
+<div class="grid grid-2">
+  <form class="card settings-form" method="post" novalidate>
+    {% csrf_token %}
+    <h2>{% translate "Company" %}</h2>
+    {% include "dashboard/partials/form_fields.html" %}
+    <div class="form-actions"><button class="btn btn-primary" type="submit">{% translate "Save" %}</button></div>
+  </form>
+  <div>
+    <section class="card section" aria-labelledby="h-people">
+      <h2 id="h-people">{% translate "Dashboard users" %}</h2>
+      {% if members %}
+      <table class="table stack">
+        <thead><tr><th scope="col">{% translate "Email" %}</th><th scope="col">{% translate "Role" %}</th><th scope="col">{% translate "Status" %}</th></tr></thead>
+        <tbody>
+          {% for m in members %}
+          <tr>
+            <td data-label="{% translate 'Email' %}">{{ m.email }}</td>
+            <td data-label="{% translate 'Role' %}">{{ m.get_role_display }}</td>
+            <td data-label="{% translate 'Status' %}">{% if not m.is_active %}{% translate "Deactivated" %}{% elif not m.has_usable_password %}{% translate "Invite pending" %}{% else %}{% translate "Active" %}{% endif %}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      {% else %}
+      <p class="empty">{% translate "Nobody yet. Invite the first company admin." %}</p>
+      {% endif %}
+    </section>
+    <form class="card section" method="post" action="{% url 'dashboard:superadmin_company_invite' subject.pk %}" novalidate>
+      {% csrf_token %}
+      <h2>{% translate "Invite a company admin" %}</h2>
+      {% include "dashboard/partials/form_fields.html" with form=invite_form %}
+      <div class="form-actions"><button class="btn btn-primary" type="submit">{% translate "Send invitation" %}</button></div>
+    </form>
+  </div>
+</div>
+{% endblock %}

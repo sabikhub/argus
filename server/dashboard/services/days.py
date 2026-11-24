@@ -24,3 +24,11 @@ def parse_day(value, company, now=None):
     except ValueError:
         return today
     return day if EARLIEST_DAY <= day <= today else today
+
+
+def iso_day(value):
+    """A YYYY-MM-DD string as a date, or None when it is missing or malformed."""
+    try:
+        return date.fromisoformat(value or "")
+    except ValueError:
+        return None

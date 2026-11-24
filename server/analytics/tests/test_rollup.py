@@ -75,3 +75,14 @@ def test_rollup_recent_covers_today_and_yesterday(rahim):
     count = rollup_recent(now=utc(10))      # local Nov 24 16:00
     assert count == 2
     assert set(DailySummary.objects.values_list("date", flat=True)) == {date(2026, 11, 23), date(2026, 11, 24)}
+
+
+def test_rollup_recent_records_when_it_finished(rahim):
+    from django.core.cache import cache
+
+    from analytics.rollup import LAST_ROLLUP_CACHE_KEY
+
+    assert cache.get(LAST_ROLLUP_CACHE_KEY) is None
+    finished = datetime(2026, 11, 24, 12, 0, tzinfo=UTC)
+    rollup_recent(now=finished)
+    assert cache.get(LAST_ROLLUP_CACHE_KEY) >= finished

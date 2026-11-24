@@ -1,0 +1,47 @@
+{% extends "dashboard/app.html" %}
+{% load i18n %}
+{% block title %}{% translate "Enrolment tokens" %} · Argus{% endblock %}
+{% block content %}
+{% include "dashboard/settings/_back.html" %}
+<div class="page-head"><h1>{% translate "Enrolment tokens" %}</h1></div>
+<p class="muted">{% translate "A PC can join with a token while it is valid and has uses left. Revoking a token does not affect PCs already enrolled with it." %}</p>
+<form class="card section settings-form" method="post" novalidate>
+  {% csrf_token %}
+  <h2>{% translate "New token" %}</h2>
+  {% include "dashboard/partials/form_fields.html" %}
+  <div class="form-actions"><button class="btn btn-primary" type="submit">{% translate "Create token" %}</button></div>
+</form>
+{% if rows %}
+<table class="table stack">
+  <thead>
+    <tr>
+      <th scope="col">{% translate "Created" %}</th>
+      <th scope="col">{% translate "Valid until" %}</th>
+      <th scope="col" class="num">{% translate "Used" %}</th>
+      <th scope="col">{% translate "State" %}</th>
+      <th scope="col"><span class="visually-hidden">{% translate "Actions" %}</span></th>
+    </tr>
+  </thead>
+  <tbody>
+    {% for token, state, label in rows %}
+    <tr>
+      <td data-label="{% translate 'Created' %}">{{ token.created_at|date:"j M Y, H:i" }}</td>
+      <td data-label="{% translate 'Valid until' %}">{{ token.expires_at|date:"j M Y, H:i" }}</td>
+      <td class="num" data-label="{% translate 'Used' %}">{{ token.uses }} / {{ token.max_uses }}</td>
+      <td data-label="{% translate 'State' %}"><span class="badge">{{ label }}</span></td>
+      <td data-label="{% translate 'Actions' %}">
+        {% if state != "revoked" %}
+        <form method="post" action="{% url 'dashboard:settings_token_revoke' token.pk %}" data-confirm="{% translate 'Revoke this token? No new PC can join with it.' %}">
+          {% csrf_token %}
+          <button class="btn btn-danger" type="submit">{% translate "Revoke" %}</button>
+        </form>
+        {% endif %}
+      </td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<p class="empty">{% translate "No tokens yet." %}</p>
+{% endif %}
+{% endblock %}

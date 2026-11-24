@@ -1,0 +1,11 @@
+{% extends "dashboard/app.html" %}
+{% load i18n %}
+{% block title %}{% translate "Settings" %} · Argus{% endblock %}
+{% block content %}
+<div class="page-head"><h1>{% translate "Settings" %}</h1></div>
+<ul class="settings-list">
+  {% for url, title, text in sections %}
+  <li><a class="card" href="{{ url }}"><strong>{{ title }}</strong><span class="muted">{{ text }}</span></a></li>
+  {% endfor %}
+</ul>
+{% endblock %}

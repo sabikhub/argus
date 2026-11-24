@@ -3,6 +3,7 @@ from collections import Counter
 from datetime import UTC, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
+from django.core.cache import cache
 from django.utils import timezone
 
 from analytics.classify import Classifier
@@ -12,6 +13,8 @@ from monitoring.activity import overlapping
 from monitoring.models import ActivityEvent, Employee
 
 TOP_APPS = 10
+# When rollup_recent last finished, for the health page (no MAX over DailySummary there). Kept until replaced.
+LAST_ROLLUP_CACHE_KEY = "argus:last-rollup"
 log = logging.getLogger(__name__)
 
 
@@ -86,7 +89,7 @@ def rollup_dirty_days():
 def rollup_recent(now=None):
     """Recompute yesterday and today (local time) for every employee with activity, then every dirty day.
 
-    Returns the number of summaries written.
+    Returns the number of summaries written. Records its finish time under LAST_ROLLUP_CACHE_KEY.
     """
     now = now or timezone.now()
     written = 0
@@ -102,4 +105,6 @@ def rollup_recent(now=None):
             for employee in Employee.objects.filter(pk__in=list(employee_ids)).select_related("company"):
                 rollup_employee_day(employee, day)
                 written += 1
-    return written + rollup_dirty_days()
+    written += rollup_dirty_days()
+    cache.set(LAST_ROLLUP_CACHE_KEY, timezone.now(), None)
+    return written

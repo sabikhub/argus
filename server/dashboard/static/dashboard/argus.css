@@ -323,3 +323,45 @@ textarea { min-height: 6rem; padding: 0.5rem 0.75rem; resize: vertical; }
 .type-list { display: grid; gap: 0.5rem; margin: 0; padding: 0; list-style: none; }
 .type-list a { display: flex; align-items: center; min-height: var(--tap); color: var(--text); font-weight: 600; text-decoration: none; }
 .type-list a:hover { border-color: var(--accent); }
+
+/* Plan 4c. Reports: the totals row, group headings, and a totals row that stays a card on phones. */
+.table tfoot td { border-bottom: 0; font-weight: 650; }
+.group-head { margin: 1rem 0 0.25rem; font-size: 0.9375rem; overflow-wrap: anywhere; }
+.group-head:first-of-type { margin-top: 0.25rem; }
+@media (max-width: 767.98px) {
+  .stack tfoot { display: block; width: 100%; }
+}
+
+/* Plan 4c. Settings: the section list, one-column forms, and warning and error messages. */
+.settings-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 16rem), 1fr)); gap: 0.75rem; margin: 0; padding: 0; list-style: none; }
+.settings-list a { display: grid; gap: 0.25rem; min-height: var(--tap); color: var(--text); text-decoration: none; }
+.settings-list a:hover { border-color: var(--accent); }
+.settings-form { max-width: 40rem; }
+.settings-form h2 { margin-bottom: 0.75rem; }
+.messages li + li { margin-top: 0.5rem; }
+.messages li.warning, .notice.warn { background: color-mix(in srgb, var(--idle) 20%, transparent); }
+.messages li.error { background: color-mix(in srgb, var(--danger) 14%, transparent); color: var(--danger); }
+
+/* Plan 4c. Effective-config JSON: scrolls inside its own box and never widens the page. */
+.code { max-width: 100%; margin: 0; padding: 0.75rem; overflow-x: auto; border-radius: var(--radius-sm); background: var(--surface-2); font: 0.8125rem/1.5 var(--mono); white-space: pre; -webkit-overflow-scrolling: touch; }
+
+/* Plan 4c. PCs and tokens: health lines, and the one-time token in a large, wrapping box. */
+.health { margin: 0; padding: 0; color: var(--muted); font-size: 0.8125rem; list-style: none; }
+.health li { overflow-wrap: anywhere; }
+.token-box { display: grid; gap: 0.75rem; }
+.token-box .notice { margin: 0; }
+.token-box .secret { display: block; font-size: 1rem; user-select: all; }
+.token-box .form-actions { padding-bottom: 0; }
+
+/* Plan 4c. Windows-account mapping: the select and its Save button share a row and wrap on narrow screens. */
+.map-form { display: flex; flex: 1; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 0.5rem; min-width: 0; }
+.map-form select { flex: 1 1 12rem; min-width: 0; }
+.map-form input { flex: 1 1 12rem; min-width: 0; }
+
+/* Plan 4c. Links under the sign-in forms (forgot password, back to sign in): full tap targets. */
+.auth-links { margin: 0.75rem 0 0; text-align: center; }
+.auth-links a { display: inline-flex; align-items: center; min-height: var(--tap); }
+.auth-card .messages { margin-top: 0.5rem; }
+
+/* Plan 4c. Audit log: details as small monospace text that wraps anywhere. */
+.audit-extra { font: 0.8125rem/1.4 var(--mono); overflow-wrap: anywhere; }

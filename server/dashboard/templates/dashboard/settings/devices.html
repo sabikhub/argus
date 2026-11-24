@@ -1,0 +1,60 @@
+{% extends "dashboard/app.html" %}
+{% load i18n %}
+{% block title %}{% translate "PCs" %} · Argus{% endblock %}
+{% block content %}
+{% include "dashboard/settings/_back.html" %}
+<div class="page-head">
+  <h1>{% translate "PCs" %}</h1>
+  <span class="badge">{% blocktranslate with n=in_use limit=seat_limit %}{{ n }} of {{ limit }} seats in use{% endblocktranslate %}</span>
+</div>
+<p class="muted">{% translate "A revoked PC can no longer send data or fetch settings, and its seat is freed. Restoring it lets it reconnect." %}</p>
+{% if rows %}
+<table class="table stack">
+  <thead>
+    <tr>
+      <th scope="col">{% translate "PC" %}</th>
+      <th scope="col">{% translate "Windows" %}</th>
+      <th scope="col">{% translate "Agent" %}</th>
+      <th scope="col">{% translate "Status" %}</th>
+      <th scope="col">{% translate "Last seen" %}</th>
+      <th scope="col">{% translate "Health" %}</th>
+      <th scope="col"><span class="visually-hidden">{% translate "Actions" %}</span></th>
+    </tr>
+  </thead>
+  <tbody>
+    {% for pc, health in rows %}
+    <tr>
+      <td data-label="{% translate 'PC' %}"><strong>{{ pc.hostname }}</strong></td>
+      <td data-label="{% translate 'Windows' %}">{{ pc.os_version }}</td>
+      <td data-label="{% translate 'Agent' %}">{{ pc.agent_version }}</td>
+      <td data-label="{% translate 'Status' %}">
+        {% if pc.revoked %}<span class="badge">{% translate "Revoked" %}</span>
+        {% else %}<span class="badge"><span class="dot dot-{{ pc.status }}" aria-hidden="true"></span>{{ pc.get_status_display }}</span>{% endif %}
+      </td>
+      <td data-label="{% translate 'Last seen' %}">{% if pc.last_seen %}{{ pc.last_seen|date:"j M, H:i" }}{% else %}—{% endif %}</td>
+      <td data-label="{% translate 'Health' %}">
+        {% if health %}<ul class="health">{% for item in health %}<li>{{ item }}</li>{% endfor %}</ul>{% else %}—{% endif %}
+      </td>
+      <td data-label="{% translate 'Actions' %}">
+        {% if pc.revoked %}
+        <form method="post" action="{% url 'dashboard:settings_device_revoke' pc.pk %}" data-confirm="{% translate 'Restore this PC? It will be able to send data again.' %}">
+          {% csrf_token %}
+          <input type="hidden" name="revoked" value="0">
+          <button class="btn" type="submit">{% translate "Restore" %}</button>
+        </form>
+        {% else %}
+        <form method="post" action="{% url 'dashboard:settings_device_revoke' pc.pk %}" data-confirm="{% translate 'Revoke this PC? It stops sending data at once.' %}">
+          {% csrf_token %}
+          <input type="hidden" name="revoked" value="1">
+          <button class="btn btn-danger" type="submit">{% translate "Revoke" %}</button>
+        </form>
+        {% endif %}
+      </td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<p class="empty">{% translate "No PCs yet. Create an enrolment token to add one." %}</p>
+{% endif %}
+{% endblock %}

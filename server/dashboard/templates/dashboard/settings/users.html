@@ -1,0 +1,35 @@
+{% extends "dashboard/app.html" %}
+{% load i18n %}
+{% block title %}{% translate "Users and roles" %} · Argus{% endblock %}
+{% block content %}
+{% include "dashboard/settings/_back.html" %}
+<div class="page-head">
+  <h1>{% translate "Users and roles" %}</h1>
+  <a class="btn btn-primary" href="{% url 'dashboard:settings_user_invite' %}">{% translate "Invite someone" %}</a>
+</div>
+<p class="muted">{% translate "Company admins see everything and change settings. Managers see only their departments' employees and cannot change settings." %}</p>
+<table class="table stack">
+  <thead>
+    <tr>
+      <th scope="col">{% translate "Email" %}</th>
+      <th scope="col">{% translate "Name" %}</th>
+      <th scope="col">{% translate "Role" %}</th>
+      <th scope="col">{% translate "Departments" %}</th>
+      <th scope="col">{% translate "Two-factor" %}</th>
+      <th scope="col">{% translate "Status" %}</th>
+    </tr>
+  </thead>
+  <tbody>
+    {% for m in members %}
+    <tr>
+      <td data-label="{% translate 'Email' %}"><a class="cell-link" href="{% url 'dashboard:settings_user_edit' m.pk %}">{{ m.email }}</a>{% if m.pk == request.user.pk %} <span class="badge">{% translate "You" %}</span>{% endif %}</td>
+      <td data-label="{% translate 'Name' %}">{{ m.name|default:"—" }}</td>
+      <td data-label="{% translate 'Role' %}">{{ m.get_role_display }}</td>
+      <td data-label="{% translate 'Departments' %}">{% if m.role == "manager" %}{% for d in m.managed_departments.all %}{{ d.name }}{% if not forloop.last %}, {% endif %}{% empty %}{% translate "None" %}{% endfor %}{% else %}{% translate "All" %}{% endif %}</td>
+      <td data-label="{% translate 'Two-factor' %}">{% if m.otp_enabled %}{% translate "On" %}{% else %}{% translate "Off" %}{% endif %}</td>
+      <td data-label="{% translate 'Status' %}">{% if not m.is_active %}<span class="badge">{% translate "Deactivated" %}</span>{% elif not m.has_usable_password %}<span class="badge">{% translate "Invite pending" %}</span>{% else %}{% translate "Active" %}{% endif %}</td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% endblock %}

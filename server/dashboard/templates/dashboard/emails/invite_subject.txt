@@ -1,0 +1,1 @@
+{% load i18n %}{% autoescape off %}{% if company %}{% blocktranslate with company=company.name %}Your Argus account for {{ company }}{% endblocktranslate %}{% else %}{% translate "Your Argus account" %}{% endif %}{% endautoescape %}

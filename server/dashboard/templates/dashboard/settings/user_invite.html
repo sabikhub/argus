@@ -1,0 +1,16 @@
+{% extends "dashboard/app.html" %}
+{% load i18n %}
+{% block title %}{% translate "Invite someone" %} · Argus{% endblock %}
+{% block content %}
+<p><a class="back" href="{% url 'dashboard:settings_users' %}">‹ {% translate "Users and roles" %}</a></p>
+<div class="page-head"><h1>{% translate "Invite someone" %}</h1></div>
+<p class="muted">{% translate "They get an email with a link to set their password. The link works once, for 3 days. Admins also set up two-factor sign-in when they first sign in." %}</p>
+<form class="card section settings-form" method="post" novalidate>
+  {% csrf_token %}
+  {% include "dashboard/partials/form_fields.html" %}
+  <div class="form-actions">
+    <button class="btn btn-primary" type="submit">{% translate "Send invitation" %}</button>
+    <a class="btn" href="{% url 'dashboard:settings_users' %}">{% translate "Cancel" %}</a>
+  </div>
+</form>
+{% endblock %}

@@ -1,0 +1,24 @@
+{% load i18n %}
+{% if rows %}
+<table class="table stack">
+  <thead>
+    <tr>
+      <th scope="col">{{ group_label }}</th>
+      {% if query.group == "department" %}<th scope="col" class="num">{% translate "Employees" %}</th>{% endif %}
+      <th scope="col" class="num">{% translate "Productive" %}</th>
+      <th scope="col" class="num">{% translate "Unproductive" %}</th>
+      <th scope="col" class="num">{% translate "Neutral" %}</th>
+      <th scope="col" class="num">{% translate "Idle" %}</th>
+      <th scope="col" class="num">{% translate "Productivity" %}</th>
+    </tr>
+  </thead>
+  <tbody>
+    {% for row in rows %}{% include "dashboard/reports/_productivity_row.html" %}{% endfor %}
+  </tbody>
+  <tfoot>
+    {% include "dashboard/reports/_productivity_row.html" with row=total %}
+  </tfoot>
+</table>
+{% else %}
+<p class="empty">{% translate "No employees to report on." %}</p>
+{% endif %}

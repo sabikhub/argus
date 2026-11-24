@@ -1,0 +1,58 @@
+{% extends "dashboard/app.html" %}
+{% load i18n %}
+{% block title %}{% translate "Reports" %} · Argus{% endblock %}
+{% block content %}
+<div class="page-head">
+  <h1>{% translate "Reports" %}</h1>
+  <div class="row-actions">
+    <a class="btn" href="{% url 'dashboard:report_csv' %}?{{ export_query }}">{% translate "Download CSV" %}</a>
+    <a class="btn" href="{% url 'dashboard:report_pdf' %}?{{ export_query }}">{% translate "Download PDF" %}</a>
+  </div>
+</div>
+<nav class="tabs" aria-label="{% translate 'Report' %}">
+  {% for value, label, qs in tabs %}
+  <a href="?{{ qs }}"{% if value == query.kind %} aria-current="page"{% endif %}>{{ label }}</a>
+  {% endfor %}
+</nav>
+<form class="card section filters" method="get" action="{% url 'dashboard:reports' %}">
+  <input type="hidden" name="kind" value="{{ query.kind }}">
+  <div class="field">
+    <label for="r-from">{% translate "From" %}</label>
+    <input type="date" id="r-from" name="from" value="{{ query.start|date:'Y-m-d' }}" max="{{ today|date:'Y-m-d' }}">
+  </div>
+  <div class="field">
+    <label for="r-to">{% translate "To" %}</label>
+    <input type="date" id="r-to" name="to" value="{{ query.end|date:'Y-m-d' }}" max="{{ today|date:'Y-m-d' }}">
+  </div>
+  <div class="field">
+    <label for="r-group">{% translate "Group" %}</label>
+    <select id="r-group" name="group">
+      {% for value, label in groups %}<option value="{{ value }}"{% if value == query.group %} selected{% endif %}>{{ label }}</option>{% endfor %}
+    </select>
+  </div>
+  <div class="form-actions"><button class="btn btn-primary" type="submit">{% translate "Show" %}</button></div>
+</form>
+{% if query.clamped %}
+<p class="notice">{% blocktranslate with n=max_days start=query.start|date:"j M Y" %}A report covers at most {{ n }} days, so this one starts on {{ start }}.{% endblocktranslate %}</p>
+{% endif %}
+{% if cut %}
+<p class="notice">{% blocktranslate with n=max_page_rows %}Only the first {{ n }} rows are shown. Download the CSV for all of them.{% endblocktranslate %}</p>
+{% endif %}
+<p class="muted">{% blocktranslate with start=query.start|date:"j M Y" end=query.end|date:"j M Y" tz=company.timezone %}{{ start }} to {{ end }}, times in {{ tz }}.{% endblocktranslate %}</p>
+{% if query.kind == "productivity" %}
+<section class="card section">{% include "dashboard/reports/_productivity.html" %}</section>
+{% elif query.kind == "apps" %}
+<div class="grid grid-2">
+  <section class="card" aria-labelledby="h-apps">
+    <h2 id="h-apps">{% translate "Applications" %}</h2>
+    {% include "dashboard/reports/_usage.html" with rows=apps heading=_("Application") %}
+  </section>
+  <section class="card" aria-labelledby="h-sites">
+    <h2 id="h-sites">{% translate "Websites" %}</h2>
+    {% include "dashboard/reports/_usage.html" with rows=domains heading=_("Website") %}
+  </section>
+</div>
+{% else %}
+<section class="card section">{% include "dashboard/reports/_attendance.html" %}</section>
+{% endif %}
+{% endblock %}

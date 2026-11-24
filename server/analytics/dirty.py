@@ -24,16 +24,25 @@ def local_dates(tz_name, starts_ends):
     return dates
 
 
-def mark_dates(employee_id, company, dates):
-    """Upsert markers. On conflict the token is rotated, which tells a running rollup the day changed again."""
-    if employee_id is None or not dates:
+def mark_pairs(company, pairs):
+    """Upsert a marker for every (employee_id, date), in one INSERT ... ON CONFLICT. On conflict the token is
+    rotated, which tells a running rollup the day changed again."""
+    pairs = sorted(set(pairs))
+    if not pairs:
         return
     DirtyDay.objects.bulk_create(
-        [DirtyDay(company_id=company.pk, employee_id=employee_id, date=d, token=uuid.uuid4()) for d in sorted(dates)],
+        [DirtyDay(company_id=company.pk, employee_id=e, date=d, token=uuid.uuid4()) for e, d in pairs],
         update_conflicts=True,
         unique_fields=["employee", "date"],
         update_fields=["token"],
     )
+
+
+def mark_dates(employee_id, company, dates):
+    """Upsert markers for one employee's dates (see mark_pairs)."""
+    if employee_id is None:
+        return
+    mark_pairs(company, ((employee_id, d) for d in dates))
 
 
 def mark_dirty(employee_id, company, starts_ends):

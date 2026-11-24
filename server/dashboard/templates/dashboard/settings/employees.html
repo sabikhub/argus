@@ -1,0 +1,36 @@
+{% extends "dashboard/app.html" %}
+{% load i18n %}
+{% block title %}{% translate "Employees" %} · Argus{% endblock %}
+{% block content %}
+{% include "dashboard/settings/_back.html" %}
+<div class="page-head">
+  <h1>{% translate "Employees" %}</h1>
+  <a class="btn btn-primary" href="{% url 'dashboard:settings_employee_new' %}">{% translate "New employee" %}</a>
+</div>
+{% if employees %}
+<table class="table stack">
+  <thead>
+    <tr>
+      <th scope="col">{% translate "Name" %}</th>
+      <th scope="col">{% translate "Department" %}</th>
+      <th scope="col">{% translate "Manager" %}</th>
+      <th scope="col" class="num">{% translate "Windows accounts" %}</th>
+      <th scope="col">{% translate "Status" %}</th>
+    </tr>
+  </thead>
+  <tbody>
+    {% for e in employees %}
+    <tr>
+      <td data-label="{% translate 'Name' %}"><a class="cell-link" href="{% url 'dashboard:settings_employee_edit' e.pk %}">{{ e.name }}</a></td>
+      <td data-label="{% translate 'Department' %}">{{ e.department.name|default:"—" }}</td>
+      <td data-label="{% translate 'Manager' %}">{{ e.manager.email|default:"—" }}</td>
+      <td class="num" data-label="{% translate 'Windows accounts' %}">{{ e.account_count }}</td>
+      <td data-label="{% translate 'Status' %}">{% if e.active %}{% translate "Active" %}{% else %}<span class="badge">{% translate "Inactive" %}</span>{% endif %}</td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<p class="empty">{% translate "No employees yet." %}</p>
+{% endif %}
+{% endblock %}
