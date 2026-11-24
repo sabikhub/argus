@@ -11,7 +11,9 @@ class MediaRow(TenantModel):
     monitor = models.PositiveSmallIntegerField(default=0)
     object_key = models.CharField(max_length=512)
     size = models.PositiveBigIntegerField()
-    sha256 = models.CharField(max_length=64)
+    # Content hash for integrity/forensics only. Rows are identified by capture (session, time, monitor):
+    # two captures with identical pixels are still two captures.
+    sha256 = models.CharField(max_length=64, db_index=True)
 
     class Meta:
         abstract = True
@@ -27,7 +29,9 @@ class Screenshot(MediaRow):
     trigger = models.CharField(max_length=16, choices=Trigger.choices, default=Trigger.INTERVAL)
 
     class Meta:
-        constraints = [models.UniqueConstraint(fields=["company", "sha256"], name="uniq_screenshot_sha_per_company")]
+        constraints = [
+            models.UniqueConstraint(fields=["session", "taken_at", "monitor"], name="uniq_screenshot_capture")
+        ]
         indexes = [models.Index(fields=["employee", "taken_at"], name="shot_employee_time")]
 
 
@@ -37,5 +41,5 @@ class VideoSegment(MediaRow):
     thumb_key = models.CharField(max_length=512, blank=True)
 
     class Meta:
-        constraints = [models.UniqueConstraint(fields=["company", "sha256"], name="uniq_video_sha_per_company")]
+        constraints = [models.UniqueConstraint(fields=["session", "start", "monitor"], name="uniq_video_capture")]
         indexes = [models.Index(fields=["employee", "start"], name="video_employee_start")]

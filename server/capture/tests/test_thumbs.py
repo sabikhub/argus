@@ -1,10 +1,13 @@
 import subprocess
+from datetime import timedelta
+from unittest import mock
 
 import pytest
+from botocore.exceptions import ClientError, EndpointConnectionError
 from django.utils import timezone
 
 from capture.models import VideoSegment
-from capture.tasks import make_video_thumb
+from capture.tasks import make_video_thumb, sweep_missing_thumbs
 
 pytestmark = pytest.mark.django_db
 
@@ -18,10 +21,10 @@ def tiny_mp4(path):
     return path.read_bytes()
 
 
-def segment(session, key):
-    now = timezone.now()
+def segment(session, key, age=timedelta(0)):
+    when = timezone.now() - age
     return VideoSegment.objects.create(
-        company=session.company, session=session, start=now, end=now, object_key=key, size=1, sha256="c" * 64
+        company=session.company, session=session, start=when, end=when, object_key=key, size=1, sha256="c" * 64
     )
 
 
@@ -41,3 +44,50 @@ def test_thumbnail_skips_missing_or_done(agent_session, s3):
     make_video_thumb(seg.pk)  # already done: no download attempted
     seg.refresh_from_db()
     assert seg.thumb_key == "already.jpg"
+
+
+def test_ffmpeg_restricted_to_local_mp4(agent_session, s3):
+    s3.put_bytes("1/video/z.mp4", b"not really mp4", "video/mp4")
+    seg = segment(agent_session, "1/video/z.mp4")
+
+    def fake_run(args, **kw):
+        with open(args[-1], "wb") as fh:
+            fh.write(b"jpg")
+
+    with mock.patch("capture.tasks.subprocess.run", side_effect=fake_run) as run:
+        make_video_thumb(seg.pk)
+    args = run.call_args.args[0]
+    assert args[:9] == ["ffmpeg", "-loglevel", "error", "-y", "-protocol_whitelist", "file", "-f", "mp4", "-i"]
+
+
+def test_retry_only_for_transient_errors():
+    retry_on = make_video_thumb.autoretry_for
+    assert set(retry_on) == {ClientError, EndpointConnectionError, OSError}
+    assert not issubclass(subprocess.CalledProcessError, retry_on)
+    assert not issubclass(subprocess.TimeoutExpired, retry_on)
+
+
+def test_bad_video_does_not_retry(agent_session, s3):
+    s3.put_bytes("1/video/bad.mp4", b"garbage", "video/mp4")
+    seg = segment(agent_session, "1/video/bad.mp4")
+    result = make_video_thumb.apply(args=[seg.pk])
+    assert isinstance(result.result, subprocess.CalledProcessError)
+    assert result.state == "FAILURE"
+
+
+def test_sweep_missing_thumbs_enqueues_old_segments_only(agent_session):
+    old = segment(agent_session, "1/video/old.mp4", age=timedelta(minutes=30))
+    segment(agent_session, "1/video/fresh.mp4")
+    done = segment(agent_session, "1/video/done.mp4", age=timedelta(minutes=30))
+    VideoSegment.objects.filter(pk=done.pk).update(thumb_key="done.jpg")
+    with mock.patch("capture.tasks.make_video_thumb.delay") as delay:
+        assert sweep_missing_thumbs() == 1
+    delay.assert_called_once_with(old.pk)
+
+
+def test_sweep_missing_thumbs_is_capped(agent_session):
+    for i in range(3):
+        segment(agent_session, f"1/video/{i}.mp4", age=timedelta(minutes=30 + i))
+    with mock.patch("capture.tasks.SWEEP_THUMBS_LIMIT", 2), mock.patch("capture.tasks.make_video_thumb.delay") as delay:
+        assert sweep_missing_thumbs() == 2
+    assert delay.call_count == 2

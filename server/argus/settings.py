@@ -88,6 +88,8 @@ REST_FRAMEWORK = {
 # Argus agent protocol
 ARGUS_DEVICE_KEY_SECRET = os.environ["ARGUS_DEVICE_KEY_SECRET"]
 ARGUS_AGENT_CLOCK_SKEW_SECONDS = 300
+# Oldest capture an agent may still upload (matches the agent's offline queue horizon).
+ARGUS_MAX_BACKLOG_DAYS = 14
 ARGUS_MAX_EVENTS_PER_BATCH = 5000
 # Agent batches can be large after an offline backlog; agents must keep each request under this size.
 DATA_UPLOAD_MAX_MEMORY_SIZE = 10 * 1024 * 1024
@@ -113,6 +115,7 @@ ARGUS_S3 = {
 ARGUS_UPLOAD_URL_TTL_SECONDS = 600
 ARGUS_UPLOAD_TOKEN_MAX_AGE_SECONDS = 3600
 ARGUS_UPLOAD_MAX_BYTES = {"screenshot": 5 * 1024 * 1024, "video": 200 * 1024 * 1024}
+ARGUS_VIDEO_MAX_SECONDS = 3600
 ARGUS_STORAGE_CAPACITY_BYTES = int(os.environ.get("ARGUS_STORAGE_CAPACITY_BYTES", str(200 * 1024**3)))
 ARGUS_STORAGE_ALERT_RATIO = 0.85
 

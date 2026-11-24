@@ -12,6 +12,13 @@ def test_celery_app_configured():
     assert "rollup-recent" in app.conf.beat_schedule
 
 
+def test_sweep_missing_thumbs_scheduled_hourly():
+    entry = app.conf.beat_schedule["sweep-missing-thumbs"]
+    assert entry["task"] == "capture.tasks.sweep_missing_thumbs"
+    assert entry["schedule"].hour == set(range(24))
+    assert len(entry["schedule"].minute) == 1
+
+
 def test_redis_reachable():
     assert redis.Redis.from_url(settings.CELERY_BROKER_URL).ping() is True
 

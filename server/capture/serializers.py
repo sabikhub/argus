@@ -1,4 +1,7 @@
+from datetime import timedelta
+
 from django.conf import settings
+from django.utils import timezone
 from rest_framework import serializers
 
 
@@ -13,11 +16,26 @@ class UploadUrlSerializer(serializers.Serializer):
     trigger = serializers.ChoiceField(choices=["interval", "alert", "manual"], default="interval")
 
     def validate(self, attrs):
+        now = timezone.now()
+        latest = now + timedelta(seconds=settings.ARGUS_AGENT_CLOCK_SKEW_SECONDS)
+        earliest = now - timedelta(days=settings.ARGUS_MAX_BACKLOG_DAYS)
+        if attrs["start"] > latest:
+            raise serializers.ValidationError({"start": "start is in the future."})
+        if attrs["start"] < earliest:
+            raise serializers.ValidationError(
+                {"start": f"start is older than {settings.ARGUS_MAX_BACKLOG_DAYS} days."}
+            )
         if attrs["kind"] == "video":
             if "end" not in attrs:
                 raise serializers.ValidationError({"end": "Required for video."})
             if attrs["end"] < attrs["start"]:
                 raise serializers.ValidationError({"end": "end must not be before start."})
+            if attrs["end"] > latest:
+                raise serializers.ValidationError({"end": "end is in the future."})
+            if (attrs["end"] - attrs["start"]).total_seconds() > settings.ARGUS_VIDEO_MAX_SECONDS:
+                raise serializers.ValidationError(
+                    {"end": f"Segment is longer than {settings.ARGUS_VIDEO_MAX_SECONDS} seconds."}
+                )
         limit = settings.ARGUS_UPLOAD_MAX_BYTES[attrs["kind"]]
         if attrs["size"] > limit:
             raise serializers.ValidationError({"size": f"Exceeds {limit} bytes for {attrs['kind']}."})

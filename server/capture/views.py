@@ -1,3 +1,5 @@
+import logging
+
 from django.conf import settings
 from django.core import signing
 from django.db import transaction
@@ -11,17 +13,33 @@ from capture.models import Screenshot, VideoSegment
 from capture.serializers import UploadDoneSerializer, UploadUrlSerializer
 from capture.tasks import make_video_thumb
 from devices.auth import DeviceAuthentication, IsDevice
-from monitoring.models import Session
+from monitoring.models import Session, WindowsAccount
+
+log = logging.getLogger(__name__)
 
 TOKEN_SALT = "argus.upload"
 KINDS = {
-    "screenshot": {"model": Screenshot, "content_type": "image/webp", "ext": "webp"},
-    "video": {"model": VideoSegment, "content_type": "video/mp4", "ext": "mp4"},
+    "screenshot": {"model": Screenshot, "content_type": "image/webp", "ext": "webp", "time_field": "taken_at"},
+    "video": {"model": VideoSegment, "content_type": "video/mp4", "ext": "mp4", "time_field": "start"},
 }
 
 
-def object_key(company_id, kind, start, device_id, sha256):
-    return f"{company_id}/{kind}/{start:%Y/%m/%d}/{device_id}/{sha256}.{KINDS[kind]['ext']}"
+def object_key(company_id, kind, start, device_id, session_pk, monitor):
+    """One object per capture. Identical bytes captured twice are stored twice, so no object is ever shared."""
+    ms = int(start.timestamp() * 1000)
+    return f"{company_id}/{kind}/{start:%Y/%m/%d}/{device_id}/{session_pk}-{ms}-{monitor}.{KINDS[kind]['ext']}"
+
+
+def capture_identity(kind, session, start, monitor):
+    """Lookup kwargs for the row that represents one capture (matches the model's unique constraint)."""
+    return {"session": session, KINDS[kind]["time_field"]: start, "monitor": monitor}
+
+
+def _enqueue_thumb(segment_id):
+    try:
+        make_video_thumb.delay(segment_id)
+    except Exception:  # broker down: the hourly sweep_missing_thumbs task picks it up later
+        log.exception("could not enqueue video thumbnail for segment=%s", segment_id)
 
 
 @api_view(["POST"])
@@ -37,10 +55,10 @@ def upload_url(request):
     session = Session.objects.filter(device=device, client_session_id=data["client_session_id"]).first()
     if session is None:
         return Response({"detail": "Unknown session; send its events first."}, status=status.HTTP_409_CONFLICT)
-    if kind["model"].objects.filter(company_id=device.company_id, sha256=data["sha256"]).exists():
+    if kind["model"].objects.filter(**capture_identity(data["kind"], session, data["start"], data["monitor"])).exists():
         return Response({"already_uploaded": True})
 
-    key = object_key(device.company_id, data["kind"], data["start"], device.pk, data["sha256"])
+    key = object_key(device.company_id, data["kind"], data["start"], device.pk, session.pk, data["monitor"])
     token = signing.dumps(
         {
             "device": str(device.pk),
@@ -69,6 +87,10 @@ def upload_url(request):
     )
 
 
+def _is_referenced(key):
+    return Screenshot.objects.filter(object_key=key).exists() or VideoSegment.objects.filter(object_key=key).exists()
+
+
 @api_view(["POST"])
 @authentication_classes([DeviceAuthentication])
 @permission_classes([IsDevice])
@@ -89,32 +111,43 @@ def upload_done(request):
     if actual is None:
         return Response({"detail": "Object has not been uploaded."}, status=status.HTTP_409_CONFLICT)
     if actual != t["size"]:
-        storage.delete_keys([t["key"]])
+        if not _is_referenced(t["key"]):
+            storage.delete_keys([t["key"]])
         return Response({"detail": "Uploaded size does not match."}, status=status.HTTP_409_CONFLICT)
 
-    session = Session.objects.select_related("windows_account").get(pk=t["session"])
-    common = {
-        "session": session,
-        "employee_id": session.windows_account.employee_id,
-        "monitor": t["monitor"],
-        "object_key": t["key"],
-        "size": t["size"],
-    }
+    start = parse_datetime(t["start"])
+    session = None
+    wa_id = Session.objects.filter(pk=t["session"]).values_list("windows_account_id", flat=True).first()
     with transaction.atomic():
-        if t["kind"] == "screenshot":
-            obj, created = Screenshot.objects.get_or_create(
-                company_id=device.company_id,
-                sha256=t["sha256"],
-                defaults={**common, "taken_at": parse_datetime(t["start"]), "trigger": t["trigger"]},
-            )
-        else:
-            obj, created = VideoSegment.objects.get_or_create(
-                company_id=device.company_id,
-                sha256=t["sha256"],
-                defaults={**common, "start": parse_datetime(t["start"]), "end": parse_datetime(t["end"])},
-            )
-            if created:
-                transaction.on_commit(lambda: make_video_thumb.delay(obj.pk))
+        if wa_id is not None:
+            # Same lock order as ingest_batch (Windows account, then session) to avoid deadlocks.
+            # The account lock stops a concurrent map_windows_account() changing employee_id under us;
+            # the session lock stops a concurrent purge deleting the session before the insert.
+            wa = WindowsAccount.objects.select_for_update().filter(pk=wa_id).first()
+            session = Session.objects.select_for_update().filter(pk=t["session"]).first()
+        if session is not None:
+            defaults = {
+                "company_id": device.company_id,
+                "employee_id": wa.employee_id,
+                "object_key": t["key"],
+                "size": t["size"],
+                "sha256": t["sha256"],
+            }
+            identity = capture_identity(t["kind"], session, start, t["monitor"])
+            if t["kind"] == "screenshot":
+                obj, created = Screenshot.objects.get_or_create(
+                    **identity, defaults={**defaults, "trigger": t["trigger"]}
+                )
+            else:
+                obj, created = VideoSegment.objects.get_or_create(
+                    **identity, defaults={**defaults, "end": parse_datetime(t["end"])}
+                )
+                if created or not obj.thumb_key:
+                    segment_id = obj.pk
+                    transaction.on_commit(lambda: _enqueue_thumb(segment_id), robust=True)
+    if session is None:
+        storage.delete_keys([t["key"]])
+        return Response({"detail": "Session no longer exists."}, status=status.HTTP_409_CONFLICT)
     return Response(
         {"id": obj.pk, "created": created}, status=status.HTTP_201_CREATED if created else status.HTTP_200_OK
     )

@@ -19,16 +19,38 @@ def session(company, device):
     )
 
 
-def shot(session, sha="a" * 64):
+def shot(session, sha="a" * 64, taken_at=None, monitor=0):
     return Screenshot.objects.create(
-        company=session.company, session=session, taken_at=timezone.now(), object_key=f"k/{sha}.webp", size=10, sha256=sha
+        company=session.company, session=session, taken_at=taken_at or timezone.now(), monitor=monitor,
+        object_key=f"k/{uuid.uuid4().hex}.webp", size=10, sha256=sha,
     )
 
 
-def test_screenshot_sha_unique_per_company(session):
+def test_identical_bytes_allowed_for_different_captures(session):
     shot(session)
+    shot(session)
+    assert Screenshot.objects.count() == 2
+
+
+def test_screenshot_unique_per_session_time_monitor(session):
+    when = timezone.now()
+    shot(session, taken_at=when)
+    shot(session, taken_at=when, monitor=1)
     with pytest.raises(IntegrityError):
-        shot(session)
+        shot(session, sha="b" * 64, taken_at=when)
+
+
+def test_video_unique_per_session_start_monitor(session):
+    now = timezone.now()
+    kw = {"company": session.company, "session": session, "start": now, "end": now, "size": 1}
+    VideoSegment.objects.create(**kw, object_key="k/1.mp4", sha256="a" * 64)
+    with pytest.raises(IntegrityError):
+        VideoSegment.objects.create(**kw, object_key="k/2.mp4", sha256="b" * 64)
+
+
+def test_sha256_is_indexed():
+    assert Screenshot._meta.get_field("sha256").db_index
+    assert VideoSegment._meta.get_field("sha256").db_index
 
 
 def test_video_segment_defaults(session):
