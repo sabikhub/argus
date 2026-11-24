@@ -35,6 +35,9 @@
 {% if query.clamped %}
 <p class="notice">{% blocktranslate with n=max_days start=query.start|date:"j M Y" %}A report covers at most {{ n }} days, so this one starts on {{ start }}.{% endblocktranslate %}</p>
 {% endif %}
+{% if cut %}
+<p class="notice">{% blocktranslate with n=max_page_rows %}Only the first {{ n }} rows are shown. Download the CSV for all of them.{% endblocktranslate %}</p>
+{% endif %}
 <p class="muted">{% blocktranslate with start=query.start|date:"j M Y" end=query.end|date:"j M Y" tz=company.timezone %}{{ start }} to {{ end }}, times in {{ tz }}.{% endblocktranslate %}</p>
 {% if query.kind == "productivity" %}
 <section class="card section">{% include "dashboard/reports/_productivity.html" %}</section>

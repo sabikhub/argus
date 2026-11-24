@@ -8,7 +8,7 @@ from audit.models import AuditLog
 from dashboard.services.days import local_today
 from dashboard.services.pdf import html_to_pdf
 from dashboard.services.reports import ReportQuery, cut_for_pdf
-from dashboard.tests.helpers import add_summary, local, make_employee
+from dashboard.tests.helpers import add_event, add_summary, local, make_employee
 
 pytestmark = pytest.mark.django_db
 PDF = "/app/reports/export.pdf"
@@ -69,3 +69,25 @@ def test_the_page_links_to_both_exports(admin_client, world):
     html = admin_client.get("/app/reports?kind=apps").content.decode()
     assert 'href="/app/reports/export.csv?kind=apps&amp;' in html
     assert 'href="/app/reports/export.pdf?kind=apps&amp;' in html
+
+
+def test_long_apps_and_websites_are_cut_for_the_pdf_across_both_lists():
+    q = ReportQuery("apps", date(2026, 11, 1), date(2026, 11, 2), "employee")
+    data, cut = cut_for_pdf(q, {"apps": [1, 2, 3], "domains": [4, 5, 6]}, limit=4)
+    assert cut and len(data["apps"]) + len(data["domains"]) == 4
+    assert data["apps"] == [1, 2] and data["domains"] == [4, 5]
+    data, cut = cut_for_pdf(q, {"apps": [1], "domains": [4, 5, 6, 7, 8]}, limit=4)
+    assert cut and data == {"apps": [1], "domains": [4, 5, 6]}
+    assert cut_for_pdf(q, {"apps": [1, 2], "domains": [3]}, limit=3) == ({"apps": [1, 2], "domains": [3]}, False)
+
+
+def test_apps_pdf_says_when_rows_were_cut(admin_client, world, monkeypatch):
+    monkeypatch.setattr("dashboard.views.reports.MAX_PDF_ROWS", 1)
+    day = local_today(world.company) - timedelta(days=1)
+    add_event(world.rahim, local(day, 10), local(day, 10, 15), app="excel.exe", domain="")
+    add_event(world.rahim, local(day, 11), local(day, 11, 10), app="chrome.exe", domain="daraz.com.bd")
+    r = admin_client.get(PDF + "?kind=apps")
+    assert r.status_code == 200
+    _, text = fonts_and_text(r.content)
+    assert "Only the first 1 rows" in text and "Download the CSV" in text
+    assert AuditLog.objects.get(action=AuditLog.Action.REPORT_EXPORT).extra["rows"] == 1

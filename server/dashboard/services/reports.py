@@ -23,8 +23,9 @@ MAX_DAYS = 92
 DEFAULT_DAYS = 7
 # Apps or websites per employee (or department) on the page and in the PDF. The CSV has them all.
 TOP_PER_GROUP = 15
-# Attendance rows drawn in a PDF. The CSV has them all.
+# Rows drawn in a PDF and on the page: attendance rows, or app plus website rows. The CSV has them all.
 MAX_PDF_ROWS = 2000
+MAX_PAGE_ROWS = 2000
 KINDS = {
     "productivity": gettext_lazy("Productivity"),
     "apps": gettext_lazy("Apps & websites"),
@@ -220,12 +221,25 @@ def row_count(query, data):
     return len(data["rows"])
 
 
-def cut_for_pdf(query, data, limit=None):
-    """The PDF draws at most MAX_PDF_ROWS attendance rows. Returns (data, whether rows were cut)."""
-    limit = MAX_PDF_ROWS if limit is None else limit
+def cut_rows(query, data, limit):
+    """At most `limit` attendance rows, or app plus website rows together. Returns (data, whether rows were cut).
+
+    When apps and websites must be cut, each list keeps at least half of the limit unless the other needs less.
+    Productivity has one row per employee and is never cut.
+    """
     if query.kind == "attendance" and len(data["rows"]) > limit:
         return {**data, "rows": data["rows"][:limit]}, True
+    if query.kind == "apps":
+        apps, domains = data["apps"], data["domains"]
+        if len(apps) + len(domains) > limit:
+            keep_apps = min(len(apps), max(limit - len(domains), limit // 2))
+            return {**data, "apps": apps[:keep_apps], "domains": domains[: limit - keep_apps]}, True
     return data, False
+
+
+def cut_for_pdf(query, data, limit=None):
+    """The PDF draws at most MAX_PDF_ROWS rows (see cut_rows)."""
+    return cut_rows(query, data, MAX_PDF_ROWS if limit is None else limit)
 
 
 def hours(seconds):

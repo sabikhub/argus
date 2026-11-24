@@ -88,3 +88,28 @@ def test_reports_are_in_the_sidebar_for_managers_too(client, make_user, world, c
     html = client.get("/app/").content.decode()
     assert 'href="/app/reports"' in html
     assert client.get(PAGE).status_code == 200
+
+
+def test_a_long_attendance_page_shows_the_first_rows_and_points_to_the_csv(admin_client, world, monkeypatch):
+    monkeypatch.setattr("dashboard.views.reports.MAX_PAGE_ROWS", 1)
+    day = local_today(world.company) - timedelta(days=1)
+    add_summary(world.rahim, day, productive_s=60, first_activity=local(day, 9, 5), last_activity=local(day, 9, 6))
+    add_summary(world.karim, day, productive_s=60, first_activity=local(day, 8, 1), last_activity=local(day, 8, 2))
+    html = admin_client.get(PAGE + "?kind=attendance").content.decode()
+    assert "08:01" in html and "09:05" not in html
+    assert "Only the first 1 rows are shown" in html and "Download the CSV" in html
+
+
+def test_a_long_apps_page_is_cut_across_apps_and_websites(admin_client, world, monkeypatch):
+    monkeypatch.setattr("dashboard.views.reports.MAX_PAGE_ROWS", 2)
+    day = local_today(world.company) - timedelta(days=1)
+    add_event(world.rahim, local(day, 10), local(day, 10, 15), app="excel.exe", domain="")
+    add_event(world.rahim, local(day, 11), local(day, 11, 10), app="chrome.exe", domain="daraz.com.bd")
+    add_event(world.rahim, local(day, 12), local(day, 12, 5), app="chrome.exe", domain="bdnews24.com")
+    html = admin_client.get(PAGE + "?kind=apps").content.decode()
+    assert html.count('<td data-label="Application">') + html.count('<td data-label="Website">') == 2
+    assert "Only the first 2 rows are shown" in html
+
+
+def test_a_short_report_has_no_cut_note(admin_client, world):
+    assert "Only the first" not in admin_client.get(PAGE + "?kind=attendance").content.decode()

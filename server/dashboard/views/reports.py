@@ -18,10 +18,11 @@ from dashboard.services.reports import (
     GROUPS,
     KINDS,
     MAX_DAYS,
+    MAX_PAGE_ROWS,
     MAX_PDF_ROWS,
     TOP_PER_GROUP,
     csv_table,
-    cut_for_pdf,
+    cut_rows,
     parse_report,
     report_data,
     row_count,
@@ -56,9 +57,11 @@ def _audit_export(request, query, fmt, rows):
 def reports_page(request):
     query = parse_report(request.GET, request.company)
     params = query.params()
-    context = _context(request, query, TOP_PER_GROUP)
+    context, cut = cut_rows(query, _context(request, query, TOP_PER_GROUP), MAX_PAGE_ROWS)
     context.update(
         {
+            "cut": cut,
+            "max_page_rows": MAX_PAGE_ROWS,
             "nav": "reports",
             "tabs": [(value, label, urlencode({**params, "kind": value})) for value, label in KINDS.items()],
             "groups": list(GROUPS.items()),
@@ -82,7 +85,7 @@ def report_csv(request):
 @require_GET
 def report_pdf(request):
     query = parse_report(request.GET, request.company)
-    context, cut = cut_for_pdf(query, _context(request, query, TOP_PER_GROUP))
+    context, cut = cut_rows(query, _context(request, query, TOP_PER_GROUP), MAX_PDF_ROWS)
     context.update({"cut": cut, "max_pdf_rows": MAX_PDF_ROWS, "generated": timezone.now()})
     pdf = html_to_pdf(render_to_string("dashboard/reports/print.html", context, request=request))
     _audit_export(request, query, "pdf", row_count(query, context))
