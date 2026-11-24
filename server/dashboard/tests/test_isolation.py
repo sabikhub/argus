@@ -154,6 +154,8 @@ ADMIN_URLS = {
     "dashboard:settings_user_reset_2fa": (
         "post", admin_object_url("dashboard:settings_user_reset_2fa", make_staff), 302, True,
     ),
+    "dashboard:settings_audit": ("get", admin_url("dashboard:settings_audit"), 200, False),
+    "dashboard:settings_audit_csv": ("get", admin_url("dashboard:settings_audit_csv"), 200, False),
 }  # end ADMIN_URLS
 ADMIN_OBJECT_URLS = [name for name, case in ADMIN_URLS.items() if case[3]]
 

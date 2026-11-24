@@ -17,6 +17,7 @@ SECTIONS = [
     ("dashboard:settings_employees", _("Employees"), _("Names, departments, managers, and who is active.")),
     ("dashboard:settings_departments", _("Departments"), _("Departments, for rules, reports and managers.")),
     ("dashboard:settings_users", _("Users and roles"), _("Who can use this dashboard, and what they see.")),
+    ("dashboard:settings_audit", _("Audit log"), _("Who viewed or changed what, and when.")),
 ]  # end SECTIONS
 
 

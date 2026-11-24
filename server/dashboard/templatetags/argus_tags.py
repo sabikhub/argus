@@ -1,3 +1,4 @@
+import json
 import re
 
 from django import template
@@ -48,3 +49,9 @@ def snippet(text):
     <mark>match</mark>. The text was typed or shown on the monitored PC, so escaping must come before any
     markup is added. A lone « or » stays as text."""
     return mark_safe(_MARKED.sub(r"<mark>\1</mark>", escape(text or "")))
+
+
+@register.filter
+def json_text(value):
+    """A JSON value as compact, sorted text for a table cell. It is plain text: autoescape still applies."""
+    return json.dumps(value, ensure_ascii=False, sort_keys=True)

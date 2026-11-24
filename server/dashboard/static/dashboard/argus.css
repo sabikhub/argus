@@ -361,3 +361,6 @@ textarea { min-height: 6rem; padding: 0.5rem 0.75rem; resize: vertical; }
 .auth-links { margin: 0.75rem 0 0; text-align: center; }
 .auth-links a { display: inline-flex; align-items: center; min-height: var(--tap); }
 .auth-card .messages { margin-top: 0.5rem; }
+
+/* Plan 4c. Audit log: details as small monospace text that wraps anywhere. */
+.audit-extra { font: 0.8125rem/1.4 var(--mono); overflow-wrap: anywhere; }
