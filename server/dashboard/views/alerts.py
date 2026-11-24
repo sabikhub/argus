@@ -43,10 +43,23 @@ def alert_list(request):
     return render(request, "dashboard/alerts/list.html", context)
 
 
+def _positive_ids(values):
+    """The values that parse as positive integers; anything else is dropped."""
+    ids = []
+    for value in values:
+        try:
+            number = int(value)
+        except (TypeError, ValueError):
+            continue
+        if number > 0:
+            ids.append(number)
+    return ids
+
+
 @require_POST
 def alerts_bulk_ack(request):
     """Acknowledge the ticked alerts. Ids outside the viewer's scope are ignored."""
-    ids = [int(v) for v in request.POST.getlist("ids")[:PAGE_SIZE] if v.isdigit()]
+    ids = _positive_ids(request.POST.getlist("ids")[:PAGE_SIZE])
     done = acknowledge(_alerts(request).filter(pk__in=ids), request.user)
     for pk in done:
         audit(request, AuditLog.Action.ALERT_ACK, target=f"alert:{pk}", bulk=True)

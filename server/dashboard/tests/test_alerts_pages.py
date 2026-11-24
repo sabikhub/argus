@@ -186,3 +186,11 @@ def test_a_foreign_alert_with_captured_text_is_404_and_not_audited(admin_client,
     alert = add_alert(world.outsider, type=T.KEYWORD_KEYS, details={"snippet": "secret"})
     assert admin_client.get(f"/app/alerts/{alert.pk}").status_code == 404
     assert not AuditLog.objects.exists()
+
+
+@pytest.mark.parametrize("bad", ["²", "١٢", "0", "-3", " ", "", "1e3", "9" * 30])
+def test_bulk_acknowledge_ignores_ids_that_are_not_positive_integers(admin_client, world, bad):
+    alert = add_alert(world.rahim)
+    r = admin_client.post("/app/alerts/ack", {"ids": [bad, alert.pk]})
+    assert r.status_code == 302
+    assert Alert.objects.get(pk=alert.pk).acknowledged_at is not None
