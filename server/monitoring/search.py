@@ -3,7 +3,7 @@ from datetime import datetime
 
 from django.contrib.postgres.search import SearchHeadline, SearchQuery
 
-from capture.queries import nearest_screenshot, video_at
+from capture.queries import nearest_screenshots, videos_at
 from companies.tenancy import scope_for_user
 from monitoring.models import KeystrokeBlock, ScreenText
 
@@ -82,7 +82,8 @@ def search(user, q, *, kinds=KINDS, company_id=None, employee_id=None, start=Non
 
     hits.sort(key=lambda h: (h.at, h.pk), reverse=True)
     hits = hits[:limit]
-    for hit in hits:
-        hit.screenshot_id = nearest_screenshot(hit.session_id, hit.at)
-        hit.video_segment_id, hit.video_offset_s = video_at(hit.session_id, hit.at)
+    points = [(hit.session_id, hit.at) for hit in hits]
+    for hit, shot_pk, (segment_pk, offset) in zip(hits, nearest_screenshots(points), videos_at(points), strict=True):
+        hit.screenshot_id = shot_pk
+        hit.video_segment_id, hit.video_offset_s = segment_pk, offset
     return hits

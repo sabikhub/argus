@@ -138,3 +138,38 @@ def test_web_query_uses_websearch_syntax(agent_session):
     add_keys(agent_session, "salary of april")
     rows = KeystrokeBlock.objects.filter(tsv=web_query("salary -april"))
     assert [row.text for row in rows] == ["salary sheet for march"]
+
+
+def test_search_hits_match_the_per_hit_lookups(agent_session, admin):
+    from capture.models import VideoSegment
+    from capture.queries import nearest_screenshot, video_at
+
+    t = timezone.now().replace(microsecond=0) - timedelta(hours=1)
+    for n in range(0, 1800, 45):
+        Screenshot.objects.create(
+            company=agent_session.company, session=agent_session, taken_at=t + timedelta(seconds=n),
+            monitor=n % 2, object_key=f"s/{n}", size=1, sha256="0" * 64,
+        )
+    for n in range(0, 1500, 300):
+        VideoSegment.objects.create(
+            company=agent_session.company, session=agent_session, start=t + timedelta(seconds=n),
+            end=t + timedelta(seconds=n + 300), monitor=0, object_key=f"v/{n}", size=1, sha256="0" * 64,
+        )
+    for n in range(-300, 2400, 37):
+        add_text(agent_session, "salary", at=t + timedelta(seconds=n))
+        add_keys(agent_session, "salary", at=t + timedelta(seconds=n + 11))
+    hits = search(admin, "salary", limit=200)
+    assert len(hits) > 100
+    assert [h.screenshot_id for h in hits] == [nearest_screenshot(h.session_id, h.at) for h in hits]
+    assert [(h.video_segment_id, h.video_offset_s) for h in hits] == [video_at(h.session_id, h.at) for h in hits]
+    assert any(h.screenshot_id is None for h in hits) and any(h.screenshot_id for h in hits)
+    assert any(h.video_segment_id is None for h in hits) and any(h.video_segment_id for h in hits)
+
+
+def test_search_runs_a_constant_number_of_queries(agent_session, admin, django_assert_max_num_queries):
+    t = timezone.now() - timedelta(hours=1)
+    for n in range(50):
+        add_text(agent_session, "salary", at=t + timedelta(minutes=n))
+    with django_assert_max_num_queries(4):
+        hits = search(admin, "salary", kinds=("screen",), limit=50)
+    assert len(hits) == 50
