@@ -28,3 +28,8 @@ def test_app_pages_have_viewport_and_an_accessible_menu_button(admin_client, wor
 
 def test_employee_list_uses_card_tables(admin_client, world):
     assert b'class="table stack"' in admin_client.get(reverse("dashboard:employees")).content
+
+
+def test_employee_name_links_are_tap_targets(admin_client, world):
+    html = admin_client.get(reverse("dashboard:employees")).content.decode()
+    assert f'<a class="cell-link" href="/app/employees/{world.rahim.pk}/">Rahim</a>' in html

@@ -55,3 +55,20 @@ def test_pct_filter():
 
 def test_minutes_filter():
     assert minutes(timedelta(minutes=30)) == 30
+
+
+def _static(name):
+    with open(finders.find(name), encoding="utf-8") as fh:
+        return fh.read()
+
+
+def test_open_menu_makes_the_page_behind_it_inert():
+    js = _static("dashboard/argus.js")
+    assert "inert" in js and "#main" in js and ".topbar" in js
+
+
+def test_css_has_away_status_tap_sized_name_links_and_wrapping_headings():
+    css = _static("dashboard/argus.css")
+    assert ".dot-away" in css
+    assert ".table a.cell-link" in css and "min-height: var(--tap)" in css
+    assert "h1, h2 { margin: 0 0 0.5rem; line-height: 1.25; overflow-wrap: anywhere; }" in css

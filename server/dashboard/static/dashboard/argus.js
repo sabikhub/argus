@@ -3,11 +3,30 @@
 (function () {
   "use strict";
 
+  /* While the off-canvas menu is open, the page behind it (main content and the top bar, except the
+     menu button) is inert: no focus, clicks or screen-reader browsing reach it. */
+  function behindNav(button) {
+    var nodes = [];
+    var main = document.querySelector("#main");
+    if (main) nodes.push(main);
+    var bar = document.querySelector(".topbar");
+    if (bar) {
+      Array.prototype.forEach.call(bar.children, function (child) {
+        if (child !== button && !child.contains(button)) nodes.push(child);
+      });
+    }
+    return nodes;
+  }
+
   function setNav(open) {
     var button = document.querySelector("[data-nav-toggle]");
     if (!button) return;
     document.body.classList.toggle("nav-open", open);
     button.setAttribute("aria-expanded", open ? "true" : "false");
+    behindNav(button).forEach(function (node) {
+      if (open) node.setAttribute("inert", "");
+      else node.removeAttribute("inert");
+    });
     if (open) {
       var first = document.querySelector("#sidebar a");
       if (first) first.focus();
