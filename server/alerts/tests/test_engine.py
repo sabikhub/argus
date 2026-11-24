@@ -235,3 +235,74 @@ def test_remap_leaves_other_accounts_alerts_alone(agent_session, company):
     engine.evaluate_captured("screen_text", [str(row.event_id)])
     map_windows_account(agent_session.windows_account, Employee.objects.create(company=company, name="Rahim"))
     assert Alert.objects.get().employee == karim
+
+
+# Efficiency and isolation of rule evaluation.
+
+
+def test_reports_every_matching_keyword_even_when_they_overlap(agent_session, company):
+    kw_rule(company, T.KEYWORD_SCREEN, ["salary", "Salary Sheet", "bonus", "absent"])
+    row = screen(agent_session, "the SALARY SHEET and the bonus list", at=T0)
+    engine.evaluate_captured("screen_text", [str(row.event_id)])
+    details = Alert.objects.get().details
+    assert details["keywords"] == ["salary", "Salary Sheet", "bonus"]
+    assert details["snippet"].startswith("the SALARY")
+
+
+def test_keyword_matcher_built_once_per_rule_per_call(agent_session, company):
+    kw_rule(company, T.KEYWORD_SCREEN, ["salary"])
+    kw_rule(company, T.KEYWORD_SCREEN, ["bonus"])
+    rows = [screen(agent_session, f"row {i}", at=T0) for i in range(4)]
+    with mock.patch("alerts.engine._keyword_matcher", wraps=engine._keyword_matcher) as build:
+        engine.evaluate_captured("screen_text", [str(r.event_id) for r in rows])
+    assert build.call_count == 2
+
+
+def test_known_conditions_skip_evidence_lookup_and_create(agent_session, company):
+    kw_rule(company, T.KEYWORD_SCREEN, ["salary"])
+    rows = [screen(agent_session, "salary", at=T0 + timedelta(seconds=30 * i)) for i in range(4)]
+    ids = [str(r.event_id) for r in rows]
+    with mock.patch("alerts.engine.nearest_screenshot", return_value=None) as lookup, mock.patch(
+        "alerts.engine.create_alert", wraps=engine.create_alert
+    ) as create:
+        assert engine.evaluate_captured("screen_text", ids) == 1
+        assert (lookup.call_count, create.call_count) == (1, 1)
+        assert engine.evaluate_captured("screen_text", ids) == 0
+        assert (lookup.call_count, create.call_count) == (1, 1)
+
+
+def test_rows_fetched_only_for_companies_with_matching_rules(agent_session, company, other_company):
+    from devices.models import Device
+    from monitoring.models import WindowsAccount
+
+    kw_rule(company, T.KEYWORD_SCREEN, ["salary"])
+    dev = Device.objects.create(company=other_company, hostname="X", os_version="w", agent_version="0")
+    wa = WindowsAccount.objects.create(company=other_company, sid="S-1-9", username="x")
+    other = Session.objects.create(
+        company=other_company, device=dev, windows_account=wa, client_session_id=uuid.uuid4(), started_at=T0
+    )
+    mine, theirs = screen(agent_session, "salary", at=T0), screen(other, "salary", at=T0)
+    ScreenText.objects.update(received_at=timezone.now() - timedelta(minutes=5))
+    seen = {}
+
+    def spy(kind, rows):
+        rows = list(rows)
+        seen[kind] = rows
+        return real(kind, rows)
+
+    real = engine._evaluate_rows
+    with mock.patch("alerts.engine._evaluate_rows", side_effect=spy):
+        engine.evaluate_recent()
+    assert [r.pk for r in seen["screen_text"]] == [mine.pk]
+    assert "tsv" in seen["screen_text"][0].get_deferred_fields()
+    assert theirs.pk not in [r.pk for r in seen["screen_text"]]
+
+
+def test_corrupted_rule_does_not_stop_other_rules(agent_session, company, caplog):
+    broken = kw_rule(company, T.KEYWORD_SCREEN, ["salary"])
+    AlertRule.objects.filter(pk=broken.pk).update(params={})
+    good = kw_rule(company, T.KEYWORD_SCREEN, ["salary"])
+    row = screen(agent_session, "salary", at=T0)
+    assert engine.evaluate_captured("screen_text", [str(row.event_id)]) == 1
+    assert Alert.objects.get().rule == good
+    assert f"rule {broken.pk}" in caplog.text

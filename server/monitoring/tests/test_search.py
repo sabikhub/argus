@@ -101,3 +101,18 @@ def test_limit_is_clamped(agent_session, admin):
         add_text(agent_session, "salary")
     assert len(search(admin, "salary", limit=2)) == 2
     assert len(search(admin, "salary", limit=0)) == 1
+
+
+def test_search_does_not_load_the_search_vector(agent_session, admin):
+    from django.db import connection
+    from django.test.utils import CaptureQueriesContext
+
+    add_text(agent_session, "salary")
+    add_keys(agent_session, "salary")
+    with CaptureQueriesContext(connection) as ctx:
+        assert len(search(admin, "salary")) == 2
+    row_queries = [q["sql"] for q in ctx if "@@" in q["sql"]]
+    assert len(row_queries) == 2
+    for sql in row_queries:
+        selected = sql.split(" FROM ")[0]
+        assert '."tsv"' not in selected, selected

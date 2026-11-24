@@ -134,3 +134,28 @@ def test_offline_alert_without_open_session_has_no_session(device, company):
     go_quiet(device, 15, now)
     engine.check_offline(now)
     assert Alert.objects.get().session_id is None
+
+
+def test_corrupted_offline_rule_does_not_stop_other_companies(agent_session, device, company, other_company, caplog):
+    AlertRule.objects.filter(company=company, type="device_offline").update(params={})
+    other_device = Device.objects.create(company=other_company, hostname="PC-02", os_version="w", agent_version="0")
+    AlertRule.objects.filter(company=other_company, type="device_offline").update(params={"minutes": 10, "only_open_session": False})
+    now = timezone.now()
+    go_quiet(device, 15, now)
+    go_quiet(other_device, 15, now)
+    assert engine.check_offline(now) == 1
+    assert Alert.objects.get().device_id == other_device.pk
+    assert "device_offline rule" in caplog.text
+
+
+def test_corrupted_unproductive_rule_does_not_stop_others(company, other_company, caplog):
+    now = datetime(2026, 11, 24, 8, 0, tzinfo=dt_tz.utc)
+    broken = AlertRule.objects.create(company=company, name="a", type="unproductive_over", params={"minutes": 60})
+    AlertRule.objects.filter(pk=broken.pk).update(params={})
+    AlertRule.objects.create(company=other_company, name="b", type="unproductive_over", params={"minutes": 60})
+    summary(Employee.objects.create(company=company, name="A"), date(2026, 11, 24), 2 * 3600)
+    karim = Employee.objects.create(company=other_company, name="K")
+    summary(karim, date(2026, 11, 24), 2 * 3600)
+    assert engine.check_unproductive(now) == 1
+    assert Alert.objects.get().employee == karim
+    assert "unproductive_over rule" in caplog.text

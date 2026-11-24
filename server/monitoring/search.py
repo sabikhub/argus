@@ -56,12 +56,12 @@ def search(user, q, *, kinds=KINDS, employee_id=None, start=None, end=None, limi
     hits = []
 
     if "screen" in kinds:
-        qs = _filtered(scope_for_user(ScreenText.objects.all(), user), "captured_at", employee_id, start, end)
+        qs = _filtered(scope_for_user(ScreenText.objects.defer("tsv"), user), "captured_at", employee_id, start, end)
         for row in qs.filter(tsv=query).annotate(snippet=_headline(query)).order_by("-captured_at", "-pk")[:limit]:
             hits.append(SearchHit("screen", row.pk, row.employee_id, row.session_id, row.captured_at, row.snippet))
 
     if "keys" in kinds:
-        qs = _filtered(scope_for_user(KeystrokeBlock.objects.all(), user), "start", employee_id, start, end)
+        qs = _filtered(scope_for_user(KeystrokeBlock.objects.defer("tsv"), user), "start", employee_id, start, end)
         for row in qs.filter(tsv=query).annotate(snippet=_headline(query)).order_by("-start", "-pk")[:limit]:
             hits.append(
                 SearchHit("keys", row.pk, row.employee_id, row.session_id, row.start, row.snippet, row.app, row.title)
