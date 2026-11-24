@@ -27,6 +27,8 @@ class Screenshot(MediaRow):
 
     taken_at = models.DateTimeField()
     trigger = models.CharField(max_length=16, choices=Trigger.choices, default=Trigger.INTERVAL)
+    # 320 px wide WebP for the gallery, made by capture.tasks.make_screenshot_thumb. Blank until then.
+    thumb_key = models.CharField(max_length=512, blank=True, default="")
 
     class Meta:
         constraints = [

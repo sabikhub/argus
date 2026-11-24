@@ -6,8 +6,8 @@ import pytest
 from botocore.exceptions import ClientError, EndpointConnectionError
 from django.utils import timezone
 
-from capture.models import VideoSegment
-from capture.tasks import make_video_thumb, sweep_missing_thumbs
+from capture.models import Screenshot, VideoSegment
+from capture.tasks import make_screenshot_thumb, make_video_thumb, sweep_missing_thumbs
 
 pytestmark = pytest.mark.django_db
 
@@ -91,3 +91,92 @@ def test_sweep_missing_thumbs_is_capped(agent_session):
     with mock.patch("capture.tasks.SWEEP_THUMBS_LIMIT", 2), mock.patch("capture.tasks.make_video_thumb.delay") as delay:
         assert sweep_missing_thumbs() == 2
     assert delay.call_count == 2
+
+
+# --- screenshots ----------------------------------------------------------------------------
+
+
+@pytest.fixture
+def no_shot_thumbs():
+    with mock.patch("capture.tasks.make_screenshot_thumb.delay") as delay:
+        yield delay
+
+
+def tiny_webp(path, size="1280x800"):
+    subprocess.run(
+        ["ffmpeg", "-loglevel", "error", "-y", "-f", "lavfi", "-i", f"testsrc=size={size}:rate=1",
+         "-frames:v", "1", "-c:v", "libwebp", str(path)],
+        check=True,
+    )
+    return path.read_bytes()
+
+
+def shot(session, key, age=timedelta(0)):
+    return Screenshot.objects.create(
+        company=session.company, session=session, taken_at=timezone.now() - age, object_key=key, size=1,
+        sha256="d" * 64,
+    )
+
+
+def test_screenshot_thumbnail_is_a_320px_webp(agent_session, s3, tmp_path):
+    s3.put_bytes("1/screenshot/a.webp", tiny_webp(tmp_path / "in.webp"), "image/webp")
+    row = shot(agent_session, "1/screenshot/a.webp")
+    make_screenshot_thumb(row.pk)
+    row.refresh_from_db()
+    assert row.thumb_key == "1/screenshot/a.thumb.webp"
+    out = tmp_path / "thumb.webp"
+    s3.download_to(row.thumb_key, str(out))
+    probe = subprocess.run(
+        ["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=codec_name,width,height",
+         "-of", "csv=p=0", str(out)],
+        check=True, capture_output=True, text=True,
+    )
+    assert probe.stdout.strip() == "webp,320,200"
+
+
+def test_screenshot_thumbnail_skips_missing_or_done(agent_session, s3):
+    make_screenshot_thumb(999999)
+    row = shot(agent_session, "1/screenshot/b.webp")
+    Screenshot.objects.filter(pk=row.pk).update(thumb_key="done.webp")
+    make_screenshot_thumb(row.pk)  # already done: no download attempted (the object does not exist)
+    row.refresh_from_db()
+    assert row.thumb_key == "done.webp"
+
+
+def test_screenshot_ffmpeg_is_restricted_to_a_local_webp(agent_session, s3):
+    s3.put_bytes("1/screenshot/c.webp", b"not really webp", "image/webp")
+    row = shot(agent_session, "1/screenshot/c.webp")
+
+    def fake_run(args, **kw):
+        with open(args[-1], "wb") as fh:
+            fh.write(b"webp")
+
+    with mock.patch("capture.tasks.subprocess.run", side_effect=fake_run) as run:
+        make_screenshot_thumb(row.pk)
+    args = run.call_args.args[0]
+    assert args[:9] == ["ffmpeg", "-loglevel", "error", "-y", "-protocol_whitelist", "file", "-f", "webp_pipe", "-i"]
+    assert args[10:] == ["-frames:v", "1", "-vf", "scale=320:-2", "-c:v", "libwebp", "-f", "webp", args[-1]]
+    assert run.call_args.kwargs == {"check": True, "timeout": 60}
+
+
+def test_screenshot_thumb_retries_only_transient_errors():
+    assert set(make_screenshot_thumb.autoretry_for) == {ClientError, EndpointConnectionError, OSError}
+
+
+def test_bad_screenshot_does_not_retry(agent_session, s3):
+    s3.put_bytes("1/screenshot/bad.webp", b"garbage", "image/webp")
+    row = shot(agent_session, "1/screenshot/bad.webp")
+    result = make_screenshot_thumb.apply(args=[row.pk])
+    assert isinstance(result.result, subprocess.CalledProcessError) and result.state == "FAILURE"
+
+
+def test_sweep_missing_thumbs_includes_old_screenshots(agent_session):
+    old = shot(agent_session, "1/screenshot/old.webp", age=timedelta(minutes=30))
+    shot(agent_session, "1/screenshot/fresh.webp")
+    done = shot(agent_session, "1/screenshot/done.webp", age=timedelta(minutes=31))
+    Screenshot.objects.filter(pk=done.pk).update(thumb_key="done.thumb.webp")
+    with mock.patch("capture.tasks.make_video_thumb.delay"), mock.patch(
+        "capture.tasks.make_screenshot_thumb.delay"
+    ) as delay:
+        assert sweep_missing_thumbs() == 1
+    delay.assert_called_once_with(old.pk)

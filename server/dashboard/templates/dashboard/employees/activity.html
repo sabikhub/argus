@@ -1,0 +1,14 @@
+{% extends "dashboard/employees/detail_base.html" %}
+{% load i18n %}
+{% block tab %}
+<div class="grid grid-2">
+  <section class="card" aria-labelledby="h-apps">
+    <h2 id="h-apps">{% translate "Applications" %}</h2>
+    {% include "dashboard/partials/duration_table.html" with rows=apps heading=_("Application") %}
+  </section>
+  <section class="card" aria-labelledby="h-sites">
+    <h2 id="h-sites">{% translate "Websites" %}</h2>
+    {% include "dashboard/partials/duration_table.html" with rows=domains heading=_("Website") %}
+  </section>
+</div>
+{% endblock %}

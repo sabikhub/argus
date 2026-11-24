@@ -8,7 +8,7 @@ from celery import shared_task
 from django.utils import timezone
 
 from capture import storage
-from capture.models import VideoSegment
+from capture.models import Screenshot, VideoSegment
 
 SWEEP_THUMBS_MIN_AGE = timedelta(minutes=10)
 SWEEP_THUMBS_LIMIT = 500
@@ -46,15 +46,55 @@ def make_video_thumb(segment_id):
     VideoSegment.objects.filter(pk=seg.pk).update(thumb_key=thumb_key)
 
 
+SCREENSHOT_THUMB_WIDTH = 320
+
+
+# Same retry policy as make_video_thumb: transient storage/IO errors only.
+@shared_task(
+    name="capture.tasks.make_screenshot_thumb",
+    autoretry_for=(ClientError, EndpointConnectionError, OSError),
+    retry_backoff=True,
+    max_retries=3,
+)
+def make_screenshot_thumb(screenshot_id):
+    """A SCREENSHOT_THUMB_WIDTH px wide WebP next to the original, for the gallery grid."""
+    shot = Screenshot.objects.filter(pk=screenshot_id).first()
+    if shot is None or shot.thumb_key:
+        return
+    thumb_key = shot.object_key.rsplit(".", 1)[0] + ".thumb.webp"
+    with tempfile.TemporaryDirectory() as tmp:
+        src = os.path.join(tmp, "shot.webp")
+        dst = os.path.join(tmp, "thumb.webp")
+        storage.download_to(shot.object_key, src)
+        # Agent-supplied bytes: force the WebP demuxer and allow only local files (as for video).
+        subprocess.run(
+            [
+                "ffmpeg", "-loglevel", "error", "-y", "-protocol_whitelist", "file", "-f", "webp_pipe", "-i", src,
+                "-frames:v", "1", "-vf", f"scale={SCREENSHOT_THUMB_WIDTH}:-2", "-c:v", "libwebp", "-f", "webp", dst,
+            ],
+            check=True,
+            timeout=60,
+        )
+        with open(dst, "rb") as fh:
+            storage.put_bytes(thumb_key, fh.read(), "image/webp")
+    Screenshot.objects.filter(pk=shot.pk).update(thumb_key=thumb_key)
+
+
 @shared_task(name="capture.tasks.sweep_missing_thumbs")
 def sweep_missing_thumbs():
-    """Re-enqueue thumbnails that were never made (broker outage, worker crash). Returns how many."""
+    """Re-enqueue video and screenshot thumbnails that were never made (broker outage, worker crash).
+
+    At most SWEEP_THUMBS_LIMIT of each kind per run. Returns how many were enqueued.
+    """
     cutoff = timezone.now() - SWEEP_THUMBS_MIN_AGE
-    ids = list(
-        VideoSegment.objects.filter(thumb_key="", end__lt=cutoff)
-        .order_by("end")
-        .values_list("pk", flat=True)[:SWEEP_THUMBS_LIMIT]
+    jobs = (
+        (VideoSegment.objects.filter(thumb_key="", end__lt=cutoff).order_by("end"), make_video_thumb),
+        (Screenshot.objects.filter(thumb_key="", taken_at__lt=cutoff).order_by("taken_at"), make_screenshot_thumb),
     )
-    for pk in ids:
-        make_video_thumb.delay(pk)
-    return len(ids)
+    total = 0
+    for rows, task in jobs:
+        ids = list(rows.values_list("pk", flat=True)[:SWEEP_THUMBS_LIMIT])
+        for pk in ids:
+            task.delay(pk)
+        total += len(ids)
+    return total

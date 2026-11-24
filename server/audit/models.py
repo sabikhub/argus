@@ -1,0 +1,39 @@
+from django.conf import settings
+from django.db import models
+from django.utils import timezone
+from django.utils.translation import gettext_lazy as _
+
+
+class AuditLog(models.Model):
+    """Append-only record of security-relevant dashboard actions (spec §7).
+
+    Not a TenantModel: company is empty for super-admin actions taken before a company is chosen.
+    Rows outlive deleted users and companies (SET_NULL), so the trail is never silently cut.
+    """
+
+    class Action(models.TextChoices):
+        LOGIN = "login", _("Signed in")
+        PASSWORD_OK = "password_ok", _("Password accepted; second factor pending")
+        LOGOUT = "logout", _("Signed out")
+        OTP_SETUP = "otp_setup", _("Set up two-factor authentication")
+        OTP_VERIFY_FAILED = "otp_verify_failed", _("Two-factor code rejected")
+        SCREENSHOT_VIEW = "screenshot_view", _("Viewed a screenshot")
+        SCREENSHOTS_VIEW_DAY = "screenshots_view_day", _("Viewed a day of screenshots")
+        COMPANY_SWITCH = "company_switch", _("Switched company")
+
+    company = models.ForeignKey(
+        "companies.Company", null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    action = models.CharField(max_length=32, choices=Action.choices)
+    target = models.CharField(max_length=255, blank=True)
+    ip = models.GenericIPAddressField(null=True, blank=True)
+    at = models.DateTimeField(default=timezone.now, editable=False)
+    extra = models.JSONField(default=dict, blank=True)
+
+    class Meta:
+        ordering = ["-at"]
+        indexes = [models.Index(fields=["company", "-at"], name="audit_company_recent")]
+
+    def __str__(self):
+        return f"{self.at:%Y-%m-%d %H:%M} {self.action} {self.target}"

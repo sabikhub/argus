@@ -49,10 +49,10 @@ def test_rollup_totals_by_category(rahim, company):
 
 
 def test_events_clipped_to_local_day(rahim):
-    # 17:00-19:00 UTC straddles local midnight (18:00 UTC) between Nov 24 and Nov 25
-    ev(rahim, utc(17), utc(19))
-    assert rollup_employee_day(rahim, date(2026, 11, 24)).neutral_s == 3600
-    assert rollup_employee_day(rahim, date(2026, 11, 25)).neutral_s == 3600
+    # 17:50-18:10 UTC straddles local midnight (18:00 UTC) between Nov 24 and Nov 25
+    ev(rahim, utc(17, 50), utc(18, 10))
+    assert rollup_employee_day(rahim, date(2026, 11, 24)).neutral_s == 600
+    assert rollup_employee_day(rahim, date(2026, 11, 25)).neutral_s == 600
 
 
 def test_rollup_is_upsert(rahim):

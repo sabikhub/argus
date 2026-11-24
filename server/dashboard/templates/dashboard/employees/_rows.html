@@ -1,0 +1,27 @@
+{% load i18n argus_tags %}
+{% if rows %}
+<table class="table stack">
+  <thead>
+    <tr>
+      <th scope="col">{% translate "Employee" %}</th>
+      <th scope="col">{% translate "Department" %}</th>
+      <th scope="col">{% translate "Status" %}</th>
+      <th scope="col" class="num">{% translate "Hours today" %}</th>
+      <th scope="col" class="num">{% translate "Productivity" %}</th>
+    </tr>
+  </thead>
+  <tbody>
+    {% for row in rows %}
+    <tr>
+      <td data-label="{% translate 'Employee' %}"><a class="cell-link" href="{% url 'dashboard:employee_timeline' row.employee.pk %}">{{ row.employee.name }}</a></td>
+      <td data-label="{% translate 'Department' %}">{{ row.employee.department.name|default:"—" }}</td>
+      <td data-label="{% translate 'Status' %}"><span class="badge"><span class="dot dot-{{ row.presence.status }}" aria-hidden="true"></span>{{ row.presence.status_label }}</span></td>
+      <td class="num" data-label="{% translate 'Hours today' %}">{{ row.active_s|hm }}</td>
+      <td class="num" data-label="{% translate 'Productivity' %}">{{ row.productivity|pct }}</td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<p class="empty">{% translate "No employees match." %}</p>
+{% endif %}

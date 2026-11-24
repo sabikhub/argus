@@ -1,6 +1,6 @@
 import logging
 from collections import Counter
-from datetime import datetime, time, timedelta
+from datetime import UTC, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
 from django.utils import timezone
@@ -8,6 +8,7 @@ from django.utils import timezone
 from analytics.classify import Classifier
 from analytics.models import DailySummary, DirtyDay
 from companies.models import Company
+from monitoring.activity import overlapping
 from monitoring.models import ActivityEvent, Employee
 
 TOP_APPS = 10
@@ -15,8 +16,14 @@ log = logging.getLogger(__name__)
 
 
 def day_bounds(day, tz_name):
+    """[start, end) of a local calendar day, as UTC datetimes.
+
+    Adding a day to the local midnight is wall-clock arithmetic (the next local midnight, which is what we
+    want). Subtracting two datetimes that share a tzinfo is wall-clock too, so a 23 h or 25 h DST day would
+    measure 24 h. Returning UTC makes every later subtraction and clip real time.
+    """
     start = datetime.combine(day, time.min, tzinfo=ZoneInfo(tz_name))
-    return start, start + timedelta(days=1)
+    return start.astimezone(UTC), (start + timedelta(days=1)).astimezone(UTC)
 
 
 def rollup_employee_day(employee, day):
@@ -26,11 +33,11 @@ def rollup_employee_day(employee, day):
     totals = {"productive": 0, "unproductive": 0, "neutral": 0, "idle": 0}
     apps = Counter()
     first = last = None
-    events = ActivityEvent.objects.filter(employee=employee, start__lt=end, end__gt=start).only(
+    events = overlapping(ActivityEvent.objects.filter(employee=employee), start, end).only(
         "start", "end", "app", "domain", "idle"
     )
     for e in events.iterator():
-        s, f = max(e.start, start), min(e.end, end)
+        s, f = max(e.start, start).astimezone(UTC), min(e.end, end).astimezone(UTC)
         seconds = int((f - s).total_seconds())
         if seconds <= 0:
             continue
@@ -88,7 +95,7 @@ def rollup_recent(now=None):
         for day in (today - timedelta(days=1), today):
             start, end = day_bounds(day, company.timezone)
             employee_ids = (
-                ActivityEvent.objects.filter(company=company, employee__isnull=False, start__lt=end, end__gt=start)
+                overlapping(ActivityEvent.objects.filter(company=company, employee__isnull=False), start, end)
                 .values_list("employee_id", flat=True)
                 .distinct()
             )

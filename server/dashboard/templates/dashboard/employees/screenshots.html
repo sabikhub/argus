@@ -1,0 +1,27 @@
+{% extends "dashboard/employees/detail_base.html" %}
+{% load i18n %}
+{% block tab %}
+{% if shots %}
+<ul class="gallery">
+  {% for shot in shots %}
+  <li>
+    <a href="{% url 'dashboard:screenshot_media' shot.pk %}?open=1" data-lightbox
+       data-caption="{{ shot.taken_at|time:'H:i' }}{% if shot.monitor %} · {% translate 'Monitor' %} {{ shot.monitor|add:1 }}{% endif %}">
+      <img src="{% url 'dashboard:screenshot_media' shot.pk %}?size=thumb" loading="lazy" decoding="async" width="320" height="200"
+           alt="{% blocktranslate trimmed with time=shot.taken_at|time:'H:i' %}Screenshot at {{ time }}{% endblocktranslate %}">
+      <span class="cap">{{ shot.taken_at|time:"H:i" }}{% if shot.monitor %} · {% translate "Monitor" %} {{ shot.monitor|add:1 }}{% endif %}</span>
+    </a>
+  </li>
+  {% endfor %}
+</ul>
+<dialog class="lightbox" id="lightbox" aria-label="{% translate 'Screenshot' %}">
+  <div class="bar">
+    <span data-lightbox-caption></span>
+    <button class="btn" type="button" data-lightbox-close>{% translate "Close" %}</button>
+  </div>
+  <img alt="">
+</dialog>
+{% else %}
+<p class="empty">{% translate "No screenshots on this day." %}</p>
+{% endif %}
+{% endblock %}

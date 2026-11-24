@@ -13,12 +13,12 @@ pytestmark = pytest.mark.django_db
 
 @pytest.fixture
 def objects(agent_session, s3):
-    for key in ("s/ref.webp", "v/ref.mp4", "v/ref.thumb.jpg", "x/orphan.bin"):
+    for key in ("s/ref.webp", "s/ref.thumb.webp", "v/ref.mp4", "v/ref.thumb.jpg", "x/orphan.bin"):
         s3.put_bytes(key, b"x", "application/octet-stream")
     now = timezone.now()
     Screenshot.objects.create(
         company=agent_session.company, session=agent_session, taken_at=now, object_key="s/ref.webp",
-        size=1, sha256=uuid.uuid4().hex * 2,
+        thumb_key="s/ref.thumb.webp", size=1, sha256=uuid.uuid4().hex * 2,
     )
     VideoSegment.objects.create(
         company=agent_session.company, session=agent_session, start=now, end=now, object_key="v/ref.mp4",
@@ -36,7 +36,7 @@ def test_old_orphan_deleted_and_referenced_kept(objects):
     later = timezone.now() + timedelta(hours=25)
     assert sweep_orphans(min_age_hours=24, now=later) == 1
     assert objects.object_size("x/orphan.bin") is None
-    for key in ("s/ref.webp", "v/ref.mp4", "v/ref.thumb.jpg"):
+    for key in ("s/ref.webp", "s/ref.thumb.webp", "v/ref.mp4", "v/ref.thumb.jpg"):
         assert objects.object_size(key) == 1
 
 

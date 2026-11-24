@@ -1,0 +1,25 @@
+{% extends "dashboard/auth/base_auth.html" %}
+{% load i18n %}
+{% block title %}{% translate "Choose a company" %} · Argus{% endblock %}
+{% block card %}
+<h1>{% translate "Choose a company" %}</h1>
+<p class="muted">{% translate "Everything you see and do applies to the company you choose." %}</p>
+<ul class="company-list">
+  {% for company in companies %}
+  <li>
+    <form method="post">
+      {% csrf_token %}
+      <input type="hidden" name="company" value="{{ company.pk }}">
+      <button class="btn btn-block{% if company.pk == current_id %} btn-primary{% endif %}" type="submit"
+              {% if company.pk == current_id %}aria-current="true"{% endif %}>{{ company.name }}</button>
+    </form>
+  </li>
+  {% empty %}
+  <li class="empty">{% translate "No companies yet." %}</li>
+  {% endfor %}
+</ul>
+<form method="post" action="{% url 'dashboard:logout' %}">
+  {% csrf_token %}
+  <button class="btn btn-block" type="submit">{% translate "Sign out" %}</button>
+</form>
+{% endblock %}

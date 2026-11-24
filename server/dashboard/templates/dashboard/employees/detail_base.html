@@ -1,0 +1,31 @@
+{% extends "dashboard/app.html" %}
+{% load i18n %}
+{% block title %}{{ employee.name }} · Argus{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>{{ employee.name }}</h1>
+    <span class="muted">{{ employee.department.name|default:_("No department") }}</span>
+  </div>
+  <span class="badge"><span class="dot dot-{{ presence.status }}" aria-hidden="true"></span>{{ presence.status_label }}</span>
+</div>
+<nav class="tabs" aria-label="{% translate 'Employee views' %}">
+  <a href="{% url 'dashboard:employee_timeline' employee.pk %}?date={{ day|date:'Y-m-d' }}"{% if tab == "timeline" %} aria-current="page"{% endif %}>{% translate "Timeline" %}</a>
+  <a href="{% url 'dashboard:employee_activity' employee.pk %}?date={{ day|date:'Y-m-d' }}"{% if tab == "activity" %} aria-current="page"{% endif %}>{% translate "Activity" %}</a>
+  <a href="{% url 'dashboard:employee_screenshots' employee.pk %}?date={{ day|date:'Y-m-d' }}"{% if tab == "screenshots" %} aria-current="page"{% endif %}>{% translate "Screenshots" %}</a>
+</nav>
+<div class="datebar">
+  <a class="btn" href="?date={{ prev_day|date:'Y-m-d' }}" aria-label="{% translate 'Previous day' %}">‹</a>
+  <form method="get">
+    <label class="visually-hidden" for="date">{% translate "Date" %}</label>
+    <input type="date" id="date" name="date" value="{{ day|date:'Y-m-d' }}" max="{{ today|date:'Y-m-d' }}" data-autosubmit>
+    <noscript><button class="btn" type="submit">{% translate "Go" %}</button></noscript>
+  </form>
+  {% if next_day %}
+  <a class="btn" href="?date={{ next_day|date:'Y-m-d' }}" aria-label="{% translate 'Next day' %}">›</a>
+  {% else %}
+  <span class="btn" aria-disabled="true" aria-label="{% translate 'Next day' %}">›</span>
+  {% endif %}
+</div>
+{% block tab %}{% endblock %}
+{% endblock %}

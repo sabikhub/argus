@@ -90,3 +90,12 @@ def agent_session(company, device):
     return Session.objects.create(
         company=company, device=device, windows_account=wa, client_session_id=_uuid.uuid4(), started_at=timezone.now()
     )
+
+
+@pytest.fixture(autouse=True)
+def _plain_static_storage(settings):
+    """Templates use {% static %}; the manifest storage needs collectstatic, which tests never run."""
+    settings.STORAGES = {
+        **settings.STORAGES,
+        "staticfiles": {"BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage"},
+    }

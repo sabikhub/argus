@@ -1,0 +1,20 @@
+from django.urls import path
+
+from dashboard.views import auth, company, employees, media, overview, twofactor
+
+app_name = "dashboard"
+
+urlpatterns = [
+    path("login", auth.login_view, name="login"),
+    path("logout", auth.logout_view, name="logout"),
+    path("2fa/setup", twofactor.otp_setup, name="otp_setup"),
+    path("2fa/verify", twofactor.otp_verify, name="otp_verify"),
+    path("switch-company", company.switch_company, name="switch_company"),
+    path("", overview.overview, name="overview"),
+    path("partials/overview", overview.overview_partial, name="overview_partial"),
+    path("employees", employees.employee_list, name="employees"),
+    path("employees/<int:pk>/", employees.employee_timeline, name="employee_timeline"),
+    path("employees/<int:pk>/activity", employees.employee_activity, name="employee_activity"),
+    path("employees/<int:pk>/screenshots", employees.employee_screenshots, name="employee_screenshots"),
+    path("media/screenshot/<int:pk>", media.screenshot, name="screenshot_media"),
+]

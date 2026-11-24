@@ -1,6 +1,9 @@
 from django.contrib.auth.models import AbstractBaseUser, BaseUserManager, PermissionsMixin
 from django.core.exceptions import ValidationError
 from django.db import models
+from django.db.models.functions import Lower
+
+from accounts.usernames import canonical_email
 
 
 class Role(models.TextChoices):
@@ -11,6 +14,14 @@ class Role(models.TextChoices):
 
 class UserManager(BaseUserManager):
     use_in_migrations = True
+
+    @classmethod
+    def normalize_email(cls, email):
+        """The whole address in lower case (Django only lowers the domain): emails are case-insensitive here."""
+        return canonical_email(email)
+
+    def get_by_natural_key(self, username):
+        return self.get(**{f"{self.model.USERNAME_FIELD}__iexact": canonical_email(username)})
 
     def create_user(self, email, password=None, **extra):
         if not email:
@@ -45,6 +56,9 @@ class User(AbstractBaseUser, PermissionsMixin):
     REQUIRED_FIELDS = []
 
     objects = UserManager()
+
+    class Meta:
+        constraints = [models.UniqueConstraint(Lower("email"), name="uniq_user_email_ci")]
 
     def clean(self):
         super().clean()
