@@ -2136,7 +2136,7 @@ urlpatterns = [
 - [ ] **Step 4: Run the full suite**
 
 Run: RUN-TESTS
-Expected: all pass, including `devices/tests/test_auth.py::test_tampered_body_rejected`: `61 passed`
+Expected: all pass, including `devices/tests/test_auth.py::test_tampered_body_rejected`: `60 passed`
 
 - [ ] **Step 5: Commit**
 
