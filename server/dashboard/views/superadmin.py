@@ -10,6 +10,7 @@ from audit.models import AuditLog
 from companies.models import Company
 from dashboard.access import super_admin_only
 from dashboard.services.health import server_health
+from dashboard.services.recompute import RECOMPUTE_DAYS, mark_recent_days_dirty
 from dashboard.services.superadmin import AdminInviteForm, CompanyForm, company_fields, company_rows, seats_used
 from dashboard.services.users import invite_user
 
@@ -59,7 +60,16 @@ def company_edit(request, pk):
             request, AuditLog.Action.COMPANY_CHANGE, target=f"company:{company.pk}", company=company, op="update",
             before=before, fields=company_fields(company),
         )
-        messages.success(request, _("Saved."))
+        if company.timezone != before["timezone"]:
+            # Day boundaries moved: recompute the recent days in the new time zone.
+            mark_recent_days_dirty(company, every_day=True)
+            messages.success(
+                request,
+                _("Saved. Daily summaries for the last %(days)d days are recalculated within about 10 minutes.")
+                % {"days": RECOMPUTE_DAYS},
+            )
+        else:
+            messages.success(request, _("Saved."))
         return redirect("dashboard:superadmin_company", pk=company.pk)
     return _edit_page(request, company, form, AdminInviteForm())
 

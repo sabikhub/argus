@@ -202,3 +202,12 @@ def test_deleting_a_department_rule_marks_only_that_department(admin_client, wor
     rule = add_productivity_rule(world.company, "excel.exe", department=world.sales)
     assert admin_client.post(f"{RULES}/{rule.pk}/delete").status_code == 302
     assert dirty(world.karim) == {today} and dirty(world.rahim) == set()
+
+
+def test_marking_every_recent_day_for_employees_with_summaries(world):
+    today = local_today(world.company)
+    add_summary(world.rahim, today - timedelta(days=5))
+    add_summary(world.rahim, today - timedelta(days=40))  # outside the window
+    assert mark_recent_days_dirty(world.company, every_day=True) == 31
+    assert dirty(world.rahim) == {today - timedelta(days=n) for n in range(31)}
+    assert dirty(world.karim) == set()

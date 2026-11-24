@@ -156,3 +156,33 @@ def test_the_admin_console_is_in_the_sidebar_for_super_admins_only(super_client,
     assert 'href="/app/superadmin/"' in super_client.get(CONSOLE).content.decode()
     other = login_as(Client(), company_admin)
     assert 'href="/app/superadmin/"' not in other.get("/app/").content.decode()
+
+
+def test_the_edit_form_warns_that_a_time_zone_change_recomputes(super_client, company):
+    html = super_client.get(f"/app/superadmin/companies/{company.pk}").content.decode()
+    assert "existing daily summaries will be recomputed for the last 31 days" in html
+    assert "recomputed" not in super_client.get(NEW).content.decode()
+
+
+def test_a_time_zone_change_marks_the_last_31_days_dirty(super_client, world):
+    from analytics.models import DirtyDay
+
+    company = world.company
+    add_summary(world.rahim, local_today(company) - timedelta(days=3))
+    add_summary(world.outsider, local_today(world.outsider.company))
+    data = company_data(name=company.name, timezone="America/New_York", seat_limit=10)
+    assert super_client.post(f"/app/superadmin/companies/{company.pk}", data).status_code == 302
+    company.refresh_from_db()
+    today = local_today(company)
+    days = set(DirtyDay.objects.filter(employee=world.rahim).values_list("date", flat=True))
+    assert days == {today - timedelta(days=n) for n in range(31)}
+    assert not DirtyDay.objects.exclude(employee=world.rahim).exists()
+
+
+def test_other_company_changes_mark_nothing(super_client, world):
+    from analytics.models import DirtyDay
+
+    add_summary(world.rahim, local_today(world.company))
+    data = company_data(name="Este Medical", timezone=world.company.timezone, seat_limit=11)
+    assert super_client.post(f"/app/superadmin/companies/{world.company.pk}", data).status_code == 302
+    assert not DirtyDay.objects.exists()

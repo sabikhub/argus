@@ -7,6 +7,7 @@ from django.db.models import Count
 from django.utils.translation import gettext_lazy as _
 
 from accounts.models import User
+from dashboard.services.recompute import RECOMPUTE_DAYS
 from companies.models import Company
 from devices.models import Device
 
@@ -25,6 +26,13 @@ class CompanyForm(forms.ModelForm):
         fields = ["name", "timezone", "plan", "seat_limit", "stealth"]
         labels = {"name": _("Name"), "plan": _("Plan"), "stealth": _("Stealth mode")}
         help_texts = {"stealth": _("No tray icon on the PCs. The company admin can change it later.")}
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        if self.instance.pk:
+            self.fields["timezone"].help_text = _(
+                "If you change it, existing daily summaries will be recomputed for the last %(days)d days."
+            ) % {"days": RECOMPUTE_DAYS}
 
 
 class AdminInviteForm(forms.Form):
