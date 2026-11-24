@@ -110,14 +110,19 @@ impl<T: HttpTransport, C: Clock, S: Sleeper> Client<T, C, S> {
     }
 
     fn signed_json(&self, method: &str, path: &str, body: Vec<u8>) -> Result<Vec<u8>, CoreError> {
-        let headers = self.signed_headers(method, path, &body)?;
-        let req = HttpRequest {
-            method: method.into(),
-            url: self.url(path),
-            headers,
-            body,
-        };
-        self.with_retries(|| Self::classify(self.transport.send(&req)?))
+        // Re-sign inside the retry closure: the X-Timestamp and signature are
+        // recomputed on every attempt, so a long backoff can't push a retry's
+        // timestamp past the server's 300 s skew window.
+        self.with_retries(|| {
+            let headers = self.signed_headers(method, path, &body)?;
+            let req = HttpRequest {
+                method: method.into(),
+                url: self.url(path),
+                headers,
+                body: body.clone(),
+            };
+            Self::classify(self.transport.send(&req)?)
+        })
     }
 
     /// Enroll (unauthenticated). On success the identity is stored in the client;
@@ -212,6 +217,29 @@ mod tests {
     impl Clock for FixedClock {
         fn now(&self) -> DateTime<Utc> {
             self.0
+        }
+    }
+
+    /// A clock that advances `step` seconds on every `now()` call, to simulate a
+    /// wall clock moving during a backoff between retries.
+    struct AdvancingClock {
+        secs: std::sync::atomic::AtomicI64,
+        step: i64,
+    }
+    impl AdvancingClock {
+        fn new(start: i64, step: i64) -> Self {
+            AdvancingClock {
+                secs: std::sync::atomic::AtomicI64::new(start),
+                step,
+            }
+        }
+    }
+    impl Clock for AdvancingClock {
+        fn now(&self) -> DateTime<Utc> {
+            let s = self
+                .secs
+                .fetch_add(self.step, std::sync::atomic::Ordering::SeqCst);
+            Utc.timestamp_opt(s, 0).unwrap()
         }
     }
 
@@ -379,6 +407,55 @@ mod tests {
             .map(|d| d.as_secs())
             .collect();
         assert_eq!(slept, vec![1, 2]);
+    }
+
+    #[test]
+    fn each_retry_re_signs_with_a_fresh_timestamp() {
+        let identity = DeviceIdentity {
+            device_id: "b3f1c2a4-0000-4000-8000-000000000001".into(),
+            device_key: "2008ec3f1afdc23dc62bddb70d32000a814686ebcf9aa43aaad66abb4841ec06".into(),
+        };
+        let client = Client::new(
+            FakeTransport::new(vec![
+                FakeTransport::ok(503, "x"),
+                FakeTransport::ok(200, "{}"),
+            ]),
+            AdvancingClock::new(1_764_000_000, 200), // clock moves 200s between attempts
+            RecordingSleeper::default(),
+            "https://argus.example",
+        )
+        .with_identity(identity);
+
+        client.send_events(&sample_batch()).unwrap();
+
+        let seen = client.transport.seen.borrow();
+        assert_eq!(seen.len(), 2);
+        let ts = |r: &HttpRequest| {
+            r.headers
+                .iter()
+                .find(|(k, _)| k == "X-Timestamp")
+                .unwrap()
+                .1
+                .clone()
+        };
+        let sig = |r: &HttpRequest| {
+            r.headers
+                .iter()
+                .find(|(k, _)| k == "Authorization")
+                .unwrap()
+                .1
+                .clone()
+        };
+        assert_ne!(
+            ts(&seen[0]),
+            ts(&seen[1]),
+            "each retry must re-sign with a fresh timestamp"
+        );
+        assert_ne!(
+            sig(&seen[0]),
+            sig(&seen[1]),
+            "signature covers the timestamp, so it must change too"
+        );
     }
 
     #[test]
