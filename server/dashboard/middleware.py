@@ -5,6 +5,7 @@ from django.http import HttpResponse
 from django.shortcuts import redirect
 from django.urls import reverse
 from django.utils import timezone
+from django.utils.cache import add_never_cache_headers
 from django_otp import user_has_device
 
 from dashboard.scoping import resolve_company
@@ -37,6 +38,10 @@ class DashboardAccessMiddleware:
     2. Second factor: someone with a confirmed device must verify. Admins and super admins without
        one must set one up. Managers without one pass.
     3. A company: request.company is set, and the company time zone is active for the rest of the request.
+
+    Every response under the dashboard prefix (sign-in page and redirects included) is marked never-cache,
+    so monitoring data never sits in a browser or shared cache. A view that sets its own Cache-Control
+    (the screenshot media redirect) keeps it.
     """
 
     def __init__(self, get_response):
@@ -44,9 +49,12 @@ class DashboardAccessMiddleware:
 
     def __call__(self, request):
         try:
-            return self.get_response(request)
+            response = self.get_response(request)
         finally:
             timezone.deactivate()
+        if request.path.startswith(reverse("dashboard:overview")) and not response.has_header("Cache-Control"):
+            add_never_cache_headers(response)
+        return response
 
     def process_view(self, request, view_func, view_args, view_kwargs):
         match = request.resolver_match
