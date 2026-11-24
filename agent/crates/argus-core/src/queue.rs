@@ -39,6 +39,7 @@ pub struct MediaDescriptor {
 pub struct Queue {
     events_dir: PathBuf,
     media_dir: PathBuf,
+    rejected_dir: PathBuf,
     cap_bytes: u64,
     next_seq: u64,
 }
@@ -113,15 +114,20 @@ impl Queue {
     pub fn open(root: &Path, cap_bytes: u64) -> Result<Self, CoreError> {
         let events_dir = root.join("events");
         let media_dir = root.join("media");
+        let rejected_dir = root.join("rejected");
         std::fs::create_dir_all(&events_dir)?;
         std::fs::create_dir_all(&media_dir)?;
+        std::fs::create_dir_all(&rejected_dir)?;
         // Drop any half-written `*.tmp` from a crash before scanning.
         clean_tmp(&events_dir)?;
         clean_tmp(&media_dir)?;
+        // `rejected/` is a dead-letter holding area, never re-scanned into the
+        // live queue, so quarantined records don't affect the seq counter.
         let next_seq = scan_max_seq(&[&events_dir, &media_dir])? + 1;
         Ok(Queue {
             events_dir,
             media_dir,
+            rejected_dir,
             cap_bytes,
             next_seq,
         })
@@ -157,6 +163,27 @@ impl Queue {
     /// Remove an event after it has been uploaded.
     pub fn ack_event(&self, seq: u64) -> Result<(), CoreError> {
         remove_if_exists(&self.events_dir.join(seq_name(seq)))
+    }
+
+    /// Dead-letter seam: move a single server-rejected event out of the main
+    /// queue into `rejected/` and return it, so one permanently-rejected event
+    /// can be quarantined instead of blocking the FIFO forever. Returns
+    /// `Ok(None)` if no event with that seq exists.
+    ///
+    /// Plan 6's uploader calls this only on a *permanent* 4xx for an events
+    /// batch (never on a transient/5xx, which must be retried). This crate
+    /// provides the mechanism only; the orchestrator loop that decides when to
+    /// call it is Plan 6.
+    pub fn quarantine_event(&self, seq: u64) -> Result<Option<QueuedEvent>, CoreError> {
+        let src = self.events_dir.join(seq_name(seq));
+        let bytes = match std::fs::read(&src) {
+            Ok(b) => b,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(e) => return Err(e.into()),
+        };
+        let rec: QueuedEvent = serde_json::from_slice(&bytes)?;
+        std::fs::rename(&src, self.rejected_dir.join(seq_name(seq)))?;
+        Ok(Some(rec))
     }
 
     fn media_entries(&self) -> Result<Vec<(u64, MediaDescriptor)>, CoreError> {
@@ -349,6 +376,31 @@ mod tests {
         assert_eq!(evs.len(), 2);
         assert_eq!(evs[0].1, activity(1));
         assert_eq!(evs[1].1, activity(2));
+    }
+
+    #[test]
+    fn quarantine_event_moves_it_out_of_the_main_queue() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut q = Queue::open(dir.path(), DEFAULT_CAP_BYTES).unwrap();
+        q.push_event(&activity(1)).unwrap();
+        q.push_event(&activity(2)).unwrap();
+        let seq = q.events().unwrap()[0].0;
+
+        let moved = q.quarantine_event(seq).unwrap().unwrap();
+        assert_eq!(moved, activity(1));
+
+        // Only the second event remains live.
+        let remaining = q.events().unwrap();
+        assert_eq!(remaining.len(), 1);
+        assert_eq!(remaining[0].1, activity(2));
+
+        // The quarantined record lives under rejected/ and is not re-scanned.
+        assert!(dir.path().join("rejected").join(seq_name(seq)).exists());
+        let q2 = Queue::open(dir.path(), DEFAULT_CAP_BYTES).unwrap();
+        assert_eq!(q2.events().unwrap().len(), 1);
+
+        // Quarantining a nonexistent seq is a no-op.
+        assert!(q.quarantine_event(987654).unwrap().is_none());
     }
 
     #[test]
