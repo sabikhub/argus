@@ -130,3 +130,72 @@ def test_evaluate_ingested_task_runs_each_kind(agent_session, company):
     row = screen(agent_session, "salary")
     ev = tamper(agent_session, "helper_killed")
     assert evaluate_ingested({"screen_text": [str(row.event_id)], "tamper": [str(ev.event_id)], "keystrokes": []}) == 2
+
+
+# Dedupe is per condition (rule, session, 15-minute bucket), not per row: OCR repeats every 30 s.
+
+from datetime import datetime, timezone as dt_tz
+
+from monitoring.models import Session
+
+T0 = datetime(2026, 11, 24, 3, 1, tzinfo=dt_tz.utc)
+
+
+def second_session(session):
+    return Session.objects.create(
+        company=session.company, device=session.device, windows_account=session.windows_account,
+        client_session_id=uuid.uuid4(), started_at=session.started_at,
+    )
+
+
+def test_bucket_start_floors_to_15_minutes_utc():
+    from zoneinfo import ZoneInfo
+
+    dhaka = datetime(2026, 11, 24, 9, 14, 59, 999999, tzinfo=ZoneInfo("Asia/Dhaka"))  # 03:14:59 UTC
+    assert engine.bucket_start(dhaka) == datetime(2026, 11, 24, 3, 0, tzinfo=dt_tz.utc)
+    assert engine.bucket_start(datetime(2026, 11, 24, 3, 15, tzinfo=dt_tz.utc)) == datetime(2026, 11, 24, 3, 15, tzinfo=dt_tz.utc)
+
+
+def test_repeated_screen_text_in_one_bucket_gives_one_alert(agent_session, company):
+    rule = kw_rule(company, T.KEYWORD_SCREEN, ["salary"])
+    a = screen(agent_session, "salary sheet", at=T0)
+    b = screen(agent_session, "salary sheet", at=T0 + timedelta(seconds=30))
+    assert engine.evaluate_captured("screen_text", [str(a.event_id)]) == 1
+    assert engine.evaluate_captured("screen_text", [str(b.event_id)]) == 0
+    alert = Alert.objects.get()
+    assert alert.dedupe_key == f"keyword_screen:{rule.pk}:{agent_session.pk}:2026-11-24T03:00:00+00:00"
+    assert alert.occurred_at == T0
+
+
+def test_same_keyword_in_one_batch_gives_one_alert(agent_session, company):
+    kw_rule(company, T.KEYWORD_SCREEN, ["salary"])
+    rows = [screen(agent_session, "salary", at=T0 + timedelta(seconds=30 * i)) for i in range(5)]
+    assert engine.evaluate_captured("screen_text", [str(r.event_id) for r in rows]) == 1
+
+
+def test_screen_text_16_minutes_apart_gives_two_alerts(agent_session, company):
+    kw_rule(company, T.KEYWORD_SCREEN, ["salary"])
+    a = screen(agent_session, "salary", at=T0)
+    b = screen(agent_session, "salary", at=T0 + timedelta(minutes=16))
+    assert engine.evaluate_captured("screen_text", [str(a.event_id), str(b.event_id)]) == 2
+
+
+def test_other_session_gets_its_own_alert(agent_session, company):
+    kw_rule(company, T.KEYWORD_SCREEN, ["salary"])
+    a = screen(agent_session, "salary", at=T0)
+    b = screen(second_session(agent_session), "salary", at=T0 + timedelta(seconds=30))
+    assert engine.evaluate_captured("screen_text", [str(a.event_id), str(b.event_id)]) == 2
+
+
+def test_repeated_tamper_kind_in_one_session_gives_one_alert(agent_session, company):
+    rule = AlertRule.objects.get(company=company, type=T.TAMPER)
+    evs = [tamper(agent_session, "helper_killed") for _ in range(3)]
+    TamperEvent.objects.update(at=T0)
+    other = tamper(agent_session, "capture_blocked")
+    TamperEvent.objects.filter(pk=other.pk).update(at=T0)
+    assert engine.evaluate_captured("tamper", [str(e.event_id) for e in evs]) == 1
+    assert engine.evaluate_captured("tamper", [str(other.event_id)]) == 1
+    assert sorted(Alert.objects.values_list("dedupe_key", flat=True)) == [
+        f"tamper:{rule.pk}:{agent_session.pk}:capture_blocked:2026-11-24T03:00:00+00:00",
+        f"tamper:{rule.pk}:{agent_session.pk}:helper_killed:2026-11-24T03:00:00+00:00",
+    ]

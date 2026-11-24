@@ -1,8 +1,9 @@
 """Turns captured rows and periodic checks into Alert rows. Every path goes through create_alert()."""
 
 import logging
+import math
 import re
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone as dt_timezone
 
 from zoneinfo import ZoneInfo
 
@@ -22,6 +23,26 @@ SNIPPET_RADIUS = 80
 # Rows received this long ago are left to the on-ingest task; older rows within the lookback are re-checked.
 RECENT_GRACE = timedelta(minutes=2)
 RECENT_LOOKBACK = timedelta(minutes=30)
+
+# Keyword and tamper alerts dedupe on the condition (rule, session, [tamper kind], 15-minute bucket of the
+# capture time), not on the row: OCR repeats the same screen every 30 s and keystroke blocks repeat, so a
+# per-row key would flood email. Later matches in a bucket that already has an alert are simply absorbed;
+# they are not merged into it (its details, snippet and evidence stay those of the first match).
+ALERT_BUCKET = timedelta(minutes=15)
+
+
+def bucket_start(at):
+    """Start of the ALERT_BUCKET-long UTC bucket that contains `at`."""
+    size = int(ALERT_BUCKET.total_seconds())
+    ts = math.floor(at.timestamp())
+    return datetime.fromtimestamp(ts - ts % size, dt_timezone.utc)
+
+
+def _dedupe_key(kind, rule, row, at):
+    bucket = bucket_start(at).isoformat()
+    if kind == "tamper":
+        return f"tamper:{rule.pk}:{row.session_id}:{row.kind}:{bucket}"
+    return f"{rule.type}:{rule.pk}:{row.session_id}:{bucket}"
 
 CAPTURED = {
     # kind: (model, rule type, time field)
@@ -108,7 +129,7 @@ def _evaluate_rows(kind, rows):
             at = getattr(row, time_field)
             alert = create_alert(
                 rule,
-                f"{rule.type}:{rule.pk}:{row.event_id}",
+                _dedupe_key(kind, rule, row, at),
                 occurred_at=at,
                 employee_id=row.employee_id,
                 device_id=row.session.device_id,
