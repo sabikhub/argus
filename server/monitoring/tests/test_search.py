@@ -1,0 +1,103 @@
+import uuid
+from datetime import timedelta
+
+import pytest
+from django.utils import timezone
+
+from accounts.models import Role, User
+from capture.models import Screenshot
+from companies.models import Department
+from monitoring.models import Employee, KeystrokeBlock, ScreenText, Session, WindowsAccount
+from monitoring.search import search
+
+pytestmark = pytest.mark.django_db
+
+
+@pytest.fixture
+def admin(company):
+    return User.objects.create_user("a@este.test", "pw-1234567!", role=Role.COMPANY_ADMIN, company=company)
+
+
+def add_text(session, text, at=None, employee=None):
+    return ScreenText.objects.create(
+        company=session.company, session=session, employee=employee, event_id=uuid.uuid4(),
+        captured_at=at or timezone.now(), source="screenshot", text=text,
+    )
+
+
+def add_keys(session, text, at=None, employee=None):
+    at = at or timezone.now()
+    return KeystrokeBlock.objects.create(
+        company=session.company, session=session, employee=employee, event_id=uuid.uuid4(),
+        start=at, end=at, app="chrome.exe", title="Gmail", text=text,
+    )
+
+
+def test_finds_screen_and_keystroke_hits_newest_first(agent_session, admin):
+    t = timezone.now()
+    add_text(agent_session, "Monthly salary report", at=t - timedelta(minutes=5))
+    add_keys(agent_session, "what is my salary", at=t)
+    add_text(agent_session, "unrelated", at=t)
+    hits = search(admin, "salary")
+    assert [h.kind for h in hits] == ["keys", "screen"]
+    assert "«salary»" in hits[0].snippet
+    assert hits[0].app == "chrome.exe"
+
+
+def test_bangla_query(agent_session, admin):
+    add_text(agent_session, "প্যারাসিটামল ৫০০ বিক্রি")
+    assert len(search(admin, "প্যারাসিটামল")) == 1
+
+
+def test_empty_or_blank_query_returns_nothing(agent_session, admin):
+    add_text(agent_session, "salary")
+    assert search(admin, "") == []
+    assert search(admin, "   ") == []
+
+
+def test_kind_employee_and_date_filters(agent_session, admin, company):
+    rahim = Employee.objects.create(company=company, name="Rahim")
+    t = timezone.now()
+    add_text(agent_session, "salary", at=t, employee=rahim)
+    add_text(agent_session, "salary", at=t - timedelta(days=3))
+    add_keys(agent_session, "salary", at=t, employee=rahim)
+    assert len(search(admin, "salary", kinds=("screen",))) == 2
+    assert len(search(admin, "salary", employee_id=rahim.pk)) == 2
+    assert len(search(admin, "salary", start=t - timedelta(days=1))) == 2
+    assert len(search(admin, "salary", end=t - timedelta(days=1))) == 1
+
+
+def test_other_company_cannot_see_hits(agent_session, other_company):
+    add_text(agent_session, "salary")
+    outsider = User.objects.create_user("o@other.test", "pw-1234567!", role=Role.COMPANY_ADMIN, company=other_company)
+    assert search(outsider, "salary") == []
+
+
+def test_manager_sees_only_managed_departments(agent_session, company):
+    pharmacy = Department.objects.create(company=company, name="Pharmacy")
+    sales = Department.objects.create(company=company, name="Sales")
+    rahim = Employee.objects.create(company=company, name="Rahim", department=pharmacy)
+    karim = Employee.objects.create(company=company, name="Karim", department=sales)
+    add_text(agent_session, "salary", employee=rahim)
+    add_text(agent_session, "salary", employee=karim)
+    mgr = User.objects.create_user("m@este.test", "pw-1234567!", role=Role.MANAGER, company=company)
+    mgr.managed_departments.add(pharmacy)
+    hits = search(mgr, "salary")
+    assert [h.employee_id for h in hits] == [rahim.pk]
+
+
+def test_hit_carries_nearest_screenshot(agent_session, admin):
+    t = timezone.now()
+    s = Screenshot.objects.create(
+        company=agent_session.company, session=agent_session, taken_at=t, monitor=0,
+        object_key="k/1", size=1, sha256="0" * 64,
+    )
+    add_text(agent_session, "salary", at=t + timedelta(seconds=5))
+    assert search(admin, "salary")[0].screenshot_id == s.pk
+
+
+def test_limit_is_clamped(agent_session, admin):
+    for _ in range(5):
+        add_text(agent_session, "salary")
+    assert len(search(admin, "salary", limit=2)) == 2
+    assert len(search(admin, "salary", limit=0)) == 1
