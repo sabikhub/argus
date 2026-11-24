@@ -30,6 +30,7 @@ INSTALLED_APPS = [
     "analytics",
     "ops",
     "alerts",
+    "audit",
 ]
 
 MIDDLEWARE = [
@@ -186,3 +187,8 @@ STORAGES = {
         else "whitenoise.storage.CompressedManifestStaticFilesStorage"
     },
 }
+
+# Proxies (IPs or CIDRs, comma-separated) whose X-Forwarded-For is trusted: Caddy's address in production.
+# Empty means X-Forwarded-For is never trusted and REMOTE_ADDR is the client.
+ARGUS_TRUSTED_PROXIES = [p.strip() for p in os.environ.get("ARGUS_TRUSTED_PROXIES", "").split(",") if p.strip()]
+AXES_CLIENT_IP_CALLABLE = "audit.ip.client_ip"
