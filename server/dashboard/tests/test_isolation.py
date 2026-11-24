@@ -121,6 +121,12 @@ ADMIN_URLS = {
     "dashboard:settings_capture": ("get", admin_url("dashboard:settings_capture"), 200, False),
     "dashboard:settings_retention": ("get", admin_url("dashboard:settings_retention"), 200, False),
     "dashboard:settings_uninstall": ("get", admin_url("dashboard:settings_uninstall"), 200, False),
+    "dashboard:settings_devices": ("get", admin_url("dashboard:settings_devices"), 200, False),
+    "dashboard:settings_device_revoke": (
+        "post", admin_object_url("dashboard:settings_device_revoke", add_device), 302, True,
+    ),
+    "dashboard:settings_tokens": ("get", admin_url("dashboard:settings_tokens"), 200, False),
+    "dashboard:settings_token_revoke": ("post", admin_object_url("dashboard:settings_token_revoke", add_token), 302, True),
 }  # end ADMIN_URLS
 ADMIN_OBJECT_URLS = [name for name, case in ADMIN_URLS.items() if case[3]]
 

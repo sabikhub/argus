@@ -11,6 +11,8 @@ SECTIONS = [
     ("dashboard:settings_capture", _("Capture and privacy"), _("Screenshots, video, private apps and sites, stealth mode.")),
     ("dashboard:settings_retention", _("Retention"), _("How long recordings and other data are kept.")),
     ("dashboard:settings_uninstall", _("Uninstall password"), _("The password needed to remove Argus from a PC.")),
+    ("dashboard:settings_devices", _("PCs"), _("Monitored PCs, their health, and revoking one.")),
+    ("dashboard:settings_tokens", _("Enrolment tokens"), _("Tokens that let a new PC join.")),
 ]  # end SECTIONS
 
 

@@ -57,6 +57,21 @@
       setNav(false);
       return;
     }
+    // Copy buttons (the one-time enrolment token). Without the clipboard API (plain http) the text is
+    // selected instead, so it can be copied by hand.
+    var copy = target.closest("[data-copy]");
+    if (copy) {
+      var source = document.querySelector(copy.getAttribute("data-copy"));
+      if (!source) return;
+      var select = function () { window.getSelection().selectAllChildren(source); };
+      var done = function () { copy.textContent = copy.getAttribute("data-copied") || copy.textContent; };
+      if (navigator.clipboard && window.isSecureContext) {
+        navigator.clipboard.writeText(source.textContent.trim()).then(done, select);
+      } else {
+        select();
+      }
+      return;
+    }
     // Day timeline: a pointer click opens the recording at the exact moment clicked. Keyboard and no-JS
     // users follow the segment link (its start) or the "Watch" links in the events table.
     var seekBar = target.closest("[data-seek-url]");

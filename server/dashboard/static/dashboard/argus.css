@@ -344,3 +344,11 @@ textarea { min-height: 6rem; padding: 0.5rem 0.75rem; resize: vertical; }
 
 /* Plan 4c. Effective-config JSON: scrolls inside its own box and never widens the page. */
 .code { max-width: 100%; margin: 0; padding: 0.75rem; overflow-x: auto; border-radius: var(--radius-sm); background: var(--surface-2); font: 0.8125rem/1.5 var(--mono); white-space: pre; -webkit-overflow-scrolling: touch; }
+
+/* Plan 4c. PCs and tokens: health lines, and the one-time token in a large, wrapping box. */
+.health { margin: 0; padding: 0; color: var(--muted); font-size: 0.8125rem; list-style: none; }
+.health li { overflow-wrap: anywhere; }
+.token-box { display: grid; gap: 0.75rem; }
+.token-box .notice { margin: 0; }
+.token-box .secret { display: block; font-size: 1rem; user-select: all; }
+.token-box .form-actions { padding-bottom: 0; }

@@ -1,0 +1,19 @@
+{% extends "dashboard/app.html" %}
+{% load i18n %}
+{% block title %}{% translate "New enrolment token" %} · Argus{% endblock %}
+{% block content %}
+<p><a class="back" href="{% url 'dashboard:settings_tokens' %}">‹ {% translate "Enrolment tokens" %}</a></p>
+<div class="page-head"><h1>{% translate "New enrolment token" %}</h1></div>
+<section class="card section token-box">
+  <p class="notice warn"><strong>{% translate "Copy it now. It is shown only once and cannot be shown again." %}</strong></p>
+  <code class="secret" id="token-value">{{ raw }}</code>
+  <div class="form-actions">
+    <button class="btn btn-primary" type="button" data-copy="#token-value" data-copied="{% translate 'Copied' %}">{% translate "Copy token" %}</button>
+  </div>
+  <dl class="facts">
+    <dt>{% translate "Server" %}</dt><dd>{{ server_url }}</dd>
+    <dt>{% translate "Valid until" %}</dt><dd>{{ token.expires_at|date:"j M Y, H:i" }}</dd>
+    <dt>{% translate "PCs it can enrol" %}</dt><dd>{{ token.max_uses }}</dd>
+  </dl>
+</section>
+{% endblock %}
