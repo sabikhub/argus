@@ -132,8 +132,12 @@ impl DeviceIdentity {
 
     /// Atomic, durable write: serialize to `<path>.tmp`, fsync it, rename over
     /// `path`, then fsync the directory so the identity survives power loss.
+    ///
+    /// The identity holds the device key, so on Unix the file (and its temp) is
+    /// created `0600` — owner read/write only. Windows ACL/DPAPI (machine-scope
+    /// encryption of this file) is Plan 6; see the module docs.
     pub fn save(&self, path: &Path) -> Result<(), CoreError> {
-        crate::durable::write_durable(path, &serde_json::to_vec_pretty(self)?, None)
+        crate::durable::write_durable(path, &serde_json::to_vec_pretty(self)?, Some(0o600))
     }
 }
 
@@ -197,6 +201,22 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("identity.json");
         assert_eq!(DeviceIdentity::load(&path).unwrap(), None);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn identity_file_is_mode_0600_on_unix() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("identity.json");
+        DeviceIdentity {
+            device_id: "dev-1".into(),
+            device_key: "secret-key".into(),
+        }
+        .save(&path)
+        .unwrap();
+        let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600, "identity holds the device key: owner-only");
     }
 
     #[test]

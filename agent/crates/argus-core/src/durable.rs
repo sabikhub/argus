@@ -39,6 +39,16 @@ pub(crate) fn write_durable(path: &Path, bytes: &[u8], mode: Option<u32>) -> Res
             }
         }
         let mut f = opts.open(&tmp)?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            if let Some(m) = mode {
+                // Enforce the mode before writing the key, even if a stale temp
+                // from a prior crash pre-existed (OpenOptions.mode only applies
+                // to a freshly created file).
+                f.set_permissions(std::fs::Permissions::from_mode(m))?;
+            }
+        }
         f.write_all(bytes)?;
         f.sync_all()?;
     }
