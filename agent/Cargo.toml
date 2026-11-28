@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/argus-core"]
+members = ["crates/argus-core", "crates/argus-svc"]
 
 [workspace.package]
 edition = "2021"
