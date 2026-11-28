@@ -50,6 +50,11 @@ impl<T: HttpTransport, C: Clock, S: Sleeper> Client<T, C, S> {
         self
     }
 
+    /// Adopt a persisted identity without rebuilding the client.
+    pub fn set_identity(&mut self, identity: DeviceIdentity) {
+        self.identity = Some(identity);
+    }
+
     /// Override the backoff jitter source (tests inject a deterministic one).
     pub fn with_jitter(mut self, jitter: Box<dyn Jitter>) -> Self {
         self.jitter = jitter;
@@ -339,6 +344,24 @@ mod tests {
         assert_eq!(seen.len(), 1);
         assert_eq!(seen[0].url, "https://argus.example/api/agent/enroll");
         assert!(seen[0].headers.iter().all(|(k, _)| k != "Authorization"));
+    }
+
+    #[test]
+    fn set_identity_restores_identity_in_place() {
+        let mut client = Client::new(
+            FakeTransport::new(vec![]),
+            clock_at(1_764_000_000),
+            RecordingSleeper::default(),
+            "https://argus.example",
+        );
+        let identity = DeviceIdentity {
+            device_id: "device-1".into(),
+            device_key: "key-1".into(),
+        };
+
+        client.set_identity(identity.clone());
+
+        assert_eq!(client.identity(), Some(&identity));
     }
 
     #[test]
