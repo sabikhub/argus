@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 /// same for every machine and every customer; it is not a random per-install ID.
 pub const INSTALL_GUID: &str = env!("ARGUS_INSTALL_GUID");
 
-/// Root folder name, e.g. `{4CEC2908-...}`.
+/// Root folder name, e.g. `{6ADA0D1C-3393-4807-B174-DB2A896D0819}`.
 pub fn folder_name() -> String {
     format!("{{{INSTALL_GUID}}}")
 }

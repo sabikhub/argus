@@ -37,7 +37,7 @@ The Design Decisions table below says exactly what to build. When in doubt, SAFE
 
 | Topic | Decision |
 |---|---|
-| Install directory | `C:\ProgramData\{4CEC2908-5CE4-48F0-A717-8FC833D8017A}\` — fixed GUID literal, **not** hidden, not randomized. Replace the GUID with an Argus-specific one at build time before first release (see Task 1) |
+| Install directory | `C:\ProgramData\{6ADA0D1C-3393-4807-B174-DB2A896D0819}\` — fixed GUID literal, **not** hidden, not randomized. This is the Argus-owned GUID (generated 2026-11-28). Never copy a GUID from another vendor's docs |
 | Binary names | `svc.exe` (service), `ses.exe` (session helper). Neutral, permitted. The names `dwm.exe`/`svchost.exe`/etc. are **forbidden** |
 | Service name | `argus-svc` (the Windows service key name). Stable and greppable by IT |
 | Service display name | `Argus Monitoring Agent` |
@@ -159,12 +159,12 @@ windows = { version = "0.58.0", features = [
 fn main() {
     // The install GUID is a fixed product identity, NOT a per-machine random.
     // Changing it moves every install; treat it as a versioned constant.
-    println!("cargo:rustc-env=ARGUS_INSTALL_GUID=4CEC2908-5CE4-48F0-A717-8FC833D8017A");
+    println!("cargo:rustc-env=ARGUS_INSTALL_GUID=6ADA0D1C-3393-4807-B174-DB2A896D0819");
     println!("cargo:rerun-if-changed=build.rs");
 }
 ```
 
-> **Before first release**, replace this GUID with an Argus-specific one (`uuidgen` on macOS) and record it in this plan. The value above is a placeholder copied from a competitor's docs for shape only.
+> This GUID is Argus-owned, generated with `uuidgen` on 2026-11-28. Do not copy a GUID from another vendor's documentation: your install would then sit at a path that vendor's AV-exclusion guide tells IT to trust. Changing this value later relocates every existing install.
 
 - [ ] **Step 4: Verify it builds**
 
