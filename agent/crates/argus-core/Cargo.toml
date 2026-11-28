@@ -7,6 +7,7 @@ publish.workspace = true
 
 [dependencies]
 chrono = { version = "0.4.38", default-features = false, features = ["clock", "serde", "std"] }
+futures-util = "0.3.31"
 hex = "0.4.3"
 hmac = "0.12.1"
 reqwest = { version = "0.12.8", default-features = false, features = ["blocking", "rustls-tls"] }
@@ -14,6 +15,10 @@ serde = { version = "1.0.210", features = ["derive"] }
 serde_json = "1.0.128"
 sha2 = "0.10.8"
 thiserror = "1.0.64"
+tokio = { version = "1.41.1", features = ["rt", "macros", "sync", "time", "net"] }
+tokio-tungstenite = { version = "0.26.2", default-features = false, features = ["connect", "rustls-tls-webpki-roots"] }
+tracing = "0.1.40"
+url = "2.5.4"
 uuid = { version = "1.11.0", features = ["v7", "serde"] }
 
 [dev-dependencies]

@@ -15,5 +15,6 @@ pub mod error;
 pub mod protocol;
 pub mod queue;
 pub mod transport;
+pub mod websocket;
 
 pub use error::CoreError;

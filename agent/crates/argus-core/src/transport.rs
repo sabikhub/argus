@@ -1,7 +1,7 @@
 //! Network seam. The client builds a fully-formed request (URL, headers, body)
 //! and hands it to an `HttpTransport`; unit tests use a fake transport so no real
 //! network is touched. `ReqwestTransport` is the production implementation. WS
-//! frames go through `MessageSink` (real WS client is Plan 6).
+//! frames go through `MessageSink`; `websocket::WebSocketSink` is the real client.
 
 use crate::error::CoreError;
 use crate::protocol::AgentMessage;
@@ -24,8 +24,8 @@ pub trait HttpTransport {
     fn send(&self, req: &HttpRequest) -> Result<HttpResponse, CoreError>;
 }
 
-/// Outbound WebSocket frames (heartbeat, graceful_shutdown). Plan 6 provides the
-/// real sink; the core only needs to serialize and hand off.
+/// Outbound WebSocket frames (heartbeat, graceful_shutdown). The sink owns
+/// connection management and delivery; callers only serialize and hand off.
 pub trait MessageSink {
     fn send_message(&self, msg: &AgentMessage) -> Result<(), CoreError>;
 }

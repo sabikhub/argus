@@ -234,7 +234,7 @@ pub struct UploadDoneResponse {
     pub created: bool,
 }
 
-// ---- WebSocket frames (wired in Plan 6; serde + MessageSink seam only here) --
+// ---- WebSocket frames ----------------------------------------------------
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
 pub struct Heartbeat {
@@ -257,6 +257,29 @@ pub struct GracefulShutdown {
 pub enum AgentMessage {
     Heartbeat(Heartbeat),
     GracefulShutdown(GracefulShutdown),
+}
+
+/// Commands the server may include in a `commands` frame. Plan 7 defines the
+/// complete wire vocabulary but does not execute any operating-system action.
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum AgentCommand {
+    Lock,
+    Logoff,
+    ScreenshotNow,
+}
+
+/// Server-to-agent WebSocket frames. Unknown types are retained as `Unknown` so
+/// a newer server cannot break an older agent's connection.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum ServerMessage {
+    Commands {
+        commands: Vec<AgentCommand>,
+    },
+    Pong,
+    #[serde(other)]
+    Unknown,
 }
 
 #[cfg(test)]
@@ -423,5 +446,42 @@ mod tests {
         let v: Value = serde_json::to_value(&msg).unwrap();
         assert_eq!(v["type"], Value::String("graceful_shutdown".into()));
         assert_eq!(v["device_id"], Value::String("d1".into()));
+    }
+
+    #[test]
+    fn commands_frame_matches_the_server_shape() {
+        let message = ServerMessage::Commands {
+            commands: vec![AgentCommand::Lock, AgentCommand::Logoff],
+        };
+        let value = serde_json::to_value(message).unwrap();
+        assert_eq!(
+            value,
+            serde_json::json!({"type": "commands", "commands": ["lock", "logoff"]})
+        );
+        let parsed: ServerMessage = serde_json::from_value(value).unwrap();
+        assert_eq!(
+            parsed,
+            ServerMessage::Commands {
+                commands: vec![AgentCommand::Lock, AgentCommand::Logoff]
+            }
+        );
+    }
+
+    #[test]
+    fn screenshot_now_has_a_stable_wire_value() {
+        let parsed: ServerMessage =
+            serde_json::from_str(r#"{"type":"commands","commands":["screenshot_now"]}"#).unwrap();
+        assert_eq!(
+            parsed,
+            ServerMessage::Commands {
+                commands: vec![AgentCommand::ScreenshotNow]
+            }
+        );
+    }
+
+    #[test]
+    fn unknown_server_message_is_non_fatal() {
+        let parsed: ServerMessage = serde_json::from_str(r#"{"type":"config_push"}"#).unwrap();
+        assert_eq!(parsed, ServerMessage::Unknown);
     }
 }
