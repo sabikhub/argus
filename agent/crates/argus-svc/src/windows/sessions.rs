@@ -63,16 +63,12 @@ impl HelperProcess {
 }
 
 /// Enumerate sessions that are Active (a logged-in desktop).
-pub fn active_sessions() -> Vec<ActiveSession> {
+pub fn active_sessions() -> windows::core::Result<Vec<ActiveSession>> {
     let mut out = Vec::new();
     unsafe {
         let mut buffer = SessionBuffer(std::ptr::null_mut());
         let mut count = 0u32;
-        if WTSEnumerateSessionsW(WTS_CURRENT_SERVER_HANDLE, 0, 1, &mut buffer.0, &mut count)
-            .is_err()
-        {
-            return out;
-        }
+        WTSEnumerateSessionsW(WTS_CURRENT_SERVER_HANDLE, 0, 1, &mut buffer.0, &mut count)?;
         for i in 0..count as usize {
             let session = &*buffer.0.add(i);
             if session.State == WTSActive {
@@ -82,7 +78,7 @@ pub fn active_sessions() -> Vec<ActiveSession> {
             }
         }
     }
-    out
+    Ok(out)
 }
 
 /// Spawn the helper into a session and retain its handle for the watchdog.
@@ -186,7 +182,13 @@ impl SessionSupervisor {
 
     pub fn reconcile(&mut self) {
         let now = Instant::now();
-        let active: HashSet<u32> = active_sessions().into_iter().map(|s| s.id).collect();
+        let active: HashSet<u32> = match active_sessions() {
+            Ok(sessions) => sessions.into_iter().map(|s| s.id).collect(),
+            Err(error) => {
+                tracing::warn!(%error, "could not enumerate sessions; retaining current helpers");
+                return;
+            }
+        };
 
         let known: HashSet<u32> = self
             .children

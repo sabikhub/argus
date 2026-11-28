@@ -101,6 +101,37 @@ pub fn load(path: &Path) -> Result<Option<DeviceIdentity>, CoreError> {
     }
 }
 
+#[cfg(not(windows))]
+fn replace_file(source: &Path, destination: &Path) -> Result<(), CoreError> {
+    fs::rename(source, destination)?;
+    Ok(())
+}
+
+#[cfg(windows)]
+fn replace_file(source: &Path, destination: &Path) -> Result<(), CoreError> {
+    use std::os::windows::ffi::OsStrExt;
+
+    use windows::core::PCWSTR;
+    use windows::Win32::Storage::FileSystem::{
+        MoveFileExW, MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH,
+    };
+
+    let source: Vec<u16> = source.as_os_str().encode_wide().chain(Some(0)).collect();
+    let destination: Vec<u16> = destination
+        .as_os_str()
+        .encode_wide()
+        .chain(Some(0))
+        .collect();
+    unsafe {
+        MoveFileExW(
+            PCWSTR(source.as_ptr()),
+            PCWSTR(destination.as_ptr()),
+            MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH,
+        )
+        .map_err(|e| CoreError::Other(format!("MoveFileExW: {e}")))
+    }
+}
+
 pub(crate) fn write_durable(path: &Path, bytes: &[u8]) -> Result<(), CoreError> {
     if let Some(dir) = path.parent() {
         fs::create_dir_all(dir)?;
@@ -123,7 +154,7 @@ pub(crate) fn write_durable(path: &Path, bytes: &[u8]) -> Result<(), CoreError> 
         file.write_all(bytes)?;
         file.sync_all()?;
     }
-    fs::rename(&tmp, path)?;
+    replace_file(&tmp, path)?;
     if let Some(dir) = path.parent() {
         if let Ok(dir) = fs::File::open(dir) {
             let _ = dir.sync_all();

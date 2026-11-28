@@ -49,6 +49,19 @@ mod tests {
     }
 
     #[test]
+    fn save_replaces_an_existing_config() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.json");
+        save(&path, &AgentConfig::default()).unwrap();
+        let updated = AgentConfig {
+            screenshot_interval_s: 600,
+            ..AgentConfig::default()
+        };
+        save(&path, &updated).unwrap();
+        assert_eq!(load(&path).unwrap(), Some(updated));
+    }
+
+    #[test]
     fn malformed_config_is_an_error_not_a_silent_default() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("config.json");

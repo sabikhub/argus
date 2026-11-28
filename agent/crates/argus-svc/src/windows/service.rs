@@ -8,7 +8,7 @@ use std::ffi::OsStr;
 use std::os::windows::ffi::OsStrExt;
 
 use windows::core::{PCWSTR, PWSTR};
-use windows::Win32::Foundation::ERROR_SERVICE_EXISTS;
+use windows::Win32::Foundation::{ERROR_SERVICE_EXISTS, ERROR_SERVICE_SPECIFIC_ERROR};
 use windows::Win32::Storage::FileSystem::DELETE;
 use windows::Win32::System::Services::*;
 
@@ -220,7 +220,7 @@ unsafe extern "system" fn service_main(_argc: u32, _argv: *mut PWSTR) {
     let result = RUNNER.get().expect("dispatcher initialized runner")(stop);
     let (exit_code, specific_exit) = if let Err(error) = result {
         tracing::error!(%error, "service loop stopped with an error");
-        (1, 1)
+        (ERROR_SERVICE_SPECIFIC_ERROR.0, 1)
     } else {
         (0, 0)
     };
