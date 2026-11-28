@@ -2,3 +2,4 @@
 //! `cfg(windows)`; everything else in this crate is portable and unit-tested.
 
 pub mod service;
+pub mod sessions;
