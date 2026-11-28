@@ -10,6 +10,7 @@ from channels.testing import WebsocketCommunicator
 from django.utils import timezone
 
 from argus.asgi import application
+from devices.commands import send_to_device
 from devices.crypto import derive_device_key, sign
 from devices.models import Device
 
@@ -174,3 +175,20 @@ async def test_graceful_shutdown_is_recorded(device):
     updated = await database_sync_to_async(get_device)(device.pk)
     assert updated.last_graceful_shutdown_at == stopped_at
     await ws.disconnect()
+
+
+@async_test
+async def test_lock_and_logoff_commands_reach_the_agent(device):
+    ws = communicator(device)
+    assert (await ws.connect())[0]
+
+    await database_sync_to_async(send_to_device)(device.pk, "lock")
+    assert await ws.receive_json_from() == {"type": "commands", "commands": ["lock"]}
+    await database_sync_to_async(send_to_device)(device.pk, "logoff")
+    assert await ws.receive_json_from() == {"type": "commands", "commands": ["logoff"]}
+    await ws.disconnect()
+
+
+def test_unknown_command_is_rejected_before_publishing(device):
+    with pytest.raises(ValueError, match="Unsupported agent command"):
+        send_to_device(device.pk, "unknown")

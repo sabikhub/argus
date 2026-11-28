@@ -31,6 +31,7 @@ from django.core.exceptions import ValidationError
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 
+from devices.commands import device_group_name
 from devices.crypto import derive_device_key, sign
 from devices.models import Device
 from monitoring.serializers import MAX_HEALTH_BYTES
@@ -123,7 +124,7 @@ class AgentConsumer(AsyncWebsocketConsumer):
             return
 
         self.device_id = str(device.pk)
-        self.group_name = f"device_{self.device_id}"
+        self.group_name = device_group_name(self.device_id)
         await self.channel_layer.group_add(self.group_name, self.channel_name)
         await database_sync_to_async(_connection_opened)(device)
         await self.accept()
