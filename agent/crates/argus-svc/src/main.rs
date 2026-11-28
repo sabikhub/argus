@@ -11,7 +11,6 @@ use argus_svc::http::{ServiceSleeper, ServiceTransport};
 use argus_svc::{config_store, identity, paths};
 
 const CONFIG_REFRESH_INTERVAL: Duration = Duration::from_secs(15 * 60);
-const HEALTH_LOG_INTERVAL: Duration = Duration::from_secs(30);
 
 #[cfg(windows)]
 fn program_data() -> anyhow::Result<PathBuf> {
@@ -112,7 +111,7 @@ fn run_loop(stop: StopSignal) -> anyhow::Result<()> {
         transport,
         SystemClock,
         ServiceSleeper::new(stop.clone()),
-        base_url,
+        base_url.clone(),
     );
     if let Some(existing) = existing {
         client.set_identity(existing);
@@ -131,6 +130,7 @@ fn run_loop(stop: StopSignal) -> anyhow::Result<()> {
         runner.ensure_enrolled(&request, &identity_path)?;
         config_store::save(&config_path, runner.config())?;
     }
+    runner.connect_websocket(&base_url)?;
 
     #[cfg(windows)]
     let mut helpers =
@@ -161,14 +161,27 @@ fn run_loop(stop: StopSignal) -> anyhow::Result<()> {
 
         if now >= next_health {
             #[cfg(windows)]
-            tracing::info!(
-                helpers = helpers.active_count(),
-                restarts = helpers.restart_count(),
-                "agent health"
-            );
+            let health = {
+                let mut health = serde_json::Map::new();
+                health.insert("active_helpers".into(), helpers.active_count().into());
+                health.insert("helper_restarts".into(), helpers.restart_count().into());
+                tracing::info!(
+                    helpers = helpers.active_count(),
+                    restarts = helpers.restart_count(),
+                    "agent health"
+                );
+                health
+            };
             #[cfg(not(windows))]
-            tracing::info!("agent console health");
-            next_health = now + HEALTH_LOG_INTERVAL;
+            let health = {
+                tracing::info!("agent console health");
+                serde_json::Map::new()
+            };
+            if let Err(error) = runner.heartbeat(health) {
+                tracing::warn!(%error, "heartbeat could not be queued");
+            }
+            let interval = runner.config().heartbeat_s.max(1);
+            next_health = now + Duration::from_secs(u64::from(interval));
         }
 
         let next_work = next_drain.min(next_refresh).min(next_health);
@@ -180,6 +193,9 @@ fn run_loop(stop: StopSignal) -> anyhow::Result<()> {
 
     #[cfg(windows)]
     helpers.stop_all();
+    if let Err(error) = runner.graceful_shutdown("service stop") {
+        tracing::warn!(%error, "graceful shutdown could not be queued");
+    }
     Ok(())
 }
 

@@ -1,6 +1,6 @@
 //! The service's main loop, with no Windows dependency. Enrolls if needed, then
-//! drains the durable queue in order and refreshes config on a schedule. Capture
-//! and WebSocket transport are intentionally absent.
+//! drains the durable queue, refreshes config, and emits WebSocket lifecycle
+//! messages through the portable argus-core sink. Capture remains separate.
 
 use std::path::{Path, PathBuf};
 
@@ -10,13 +10,16 @@ use argus_core::config::AgentConfig;
 use argus_core::error::CoreError;
 use argus_core::protocol::{EnrollRequest, EventBatch, MAX_EVENTS_PER_BATCH};
 use argus_core::queue::Queue;
-use argus_core::transport::HttpTransport;
+use argus_core::transport::{HttpTransport, MessageSink};
+use argus_core::websocket::WebSocketSink;
+use serde_json::{Map, Value};
 
 pub struct Runner<T: HttpTransport, C: Clock, S: Sleeper> {
     client: Client<T, C, S>,
     queue: Queue,
     config: AgentConfig,
     config_path: PathBuf,
+    message_sink: Option<Box<dyn MessageSink>>,
 }
 
 impl<T: HttpTransport, C: Clock, S: Sleeper> Runner<T, C, S> {
@@ -31,6 +34,7 @@ impl<T: HttpTransport, C: Clock, S: Sleeper> Runner<T, C, S> {
             queue,
             config,
             config_path,
+            message_sink: None,
         }
     }
 
@@ -58,6 +62,34 @@ impl<T: HttpTransport, C: Clock, S: Sleeper> Runner<T, C, S> {
         super::identity::save(identity_path, identity)?;
         self.config = resp.config;
         Ok(true)
+    }
+
+    pub fn connect_websocket(&mut self, base_url: &str) -> Result<(), CoreError> {
+        let identity = self
+            .client
+            .identity()
+            .ok_or(CoreError::NotEnrolled)?
+            .clone();
+        self.message_sink = Some(Box::new(WebSocketSink::new(base_url, identity)?));
+        Ok(())
+    }
+
+    pub fn set_message_sink(&mut self, sink: Box<dyn MessageSink>) {
+        self.message_sink = Some(sink);
+    }
+
+    fn message_sink(&self) -> Result<&dyn MessageSink, CoreError> {
+        self.message_sink
+            .as_deref()
+            .ok_or_else(|| CoreError::Other("WebSocket sink is not configured".into()))
+    }
+
+    pub fn heartbeat(&self, health: Map<String, Value>) -> Result<(), CoreError> {
+        self.client.heartbeat(self.message_sink()?, health)
+    }
+
+    pub fn graceful_shutdown(&self, reason: &str) -> Result<(), CoreError> {
+        self.client.graceful_shutdown(self.message_sink()?, reason)
     }
 
     /// Group pending events by session in FIFO order and send bounded batches.
@@ -133,7 +165,9 @@ mod tests {
 
     use argus_core::clock::{Clock, Sleeper};
     use argus_core::config::DeviceIdentity;
-    use argus_core::protocol::{ActivityEvent, EnrollResponse, Event, EventBatch, SessionInfo};
+    use argus_core::protocol::{
+        ActivityEvent, AgentMessage, EnrollResponse, Event, EventBatch, SessionInfo,
+    };
     use argus_core::queue::{Queue, QueuedEvent, DEFAULT_CAP_BYTES};
     use argus_core::transport::{HttpRequest, HttpResponse};
     use chrono::{DateTime, TimeZone, Utc};
@@ -179,6 +213,27 @@ mod tests {
     impl HttpTransport for SharedTransport {
         fn send(&self, req: &HttpRequest) -> Result<HttpResponse, CoreError> {
             self.0.send(req)
+        }
+    }
+
+    #[derive(Default)]
+    struct TestSink {
+        sent: RefCell<Vec<AgentMessage>>,
+    }
+
+    impl MessageSink for TestSink {
+        fn send_message(&self, message: &AgentMessage) -> Result<(), CoreError> {
+            self.sent.borrow_mut().push(message.clone());
+            Ok(())
+        }
+    }
+
+    #[derive(Clone)]
+    struct SharedSink(Rc<TestSink>);
+
+    impl MessageSink for SharedSink {
+        fn send_message(&self, message: &AgentMessage) -> Result<(), CoreError> {
+            self.0.send_message(message)
         }
     }
 
@@ -402,5 +457,29 @@ mod tests {
         let persisted: AgentConfig =
             serde_json::from_slice(&std::fs::read(f.root.join("config.json")).unwrap()).unwrap();
         assert_eq!(persisted, config);
+    }
+
+    #[test]
+    fn heartbeat_and_shutdown_use_the_configured_sink() {
+        let mut f = fixture(vec![], true);
+        let sink = SharedSink(Rc::new(TestSink::default()));
+        f.runner.set_message_sink(Box::new(sink.clone()));
+
+        f.runner.heartbeat(Map::new()).unwrap();
+        f.runner.graceful_shutdown("service stop").unwrap();
+
+        let sent = sink.0.sent.borrow();
+        assert_eq!(sent.len(), 2);
+        assert!(matches!(sent[0], AgentMessage::Heartbeat(_)));
+        assert!(matches!(sent[1], AgentMessage::GracefulShutdown(_)));
+    }
+
+    #[test]
+    fn websocket_requires_an_enrolled_identity() {
+        let mut f = fixture(vec![], false);
+        assert!(matches!(
+            f.runner.connect_websocket("https://argus.example"),
+            Err(CoreError::NotEnrolled)
+        ));
     }
 }
