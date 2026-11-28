@@ -19,6 +19,9 @@ pub enum CoreError {
     /// A signed request was attempted before enrollment.
     #[error("agent is not enrolled")]
     NotEnrolled,
+    /// Platform or configuration failure with no better variant. Never retried.
+    #[error("{0}")]
+    Other(String),
 }
 
 impl CoreError {
@@ -46,5 +49,6 @@ mod tests {
         }
         .is_retryable());
         assert!(!CoreError::NotEnrolled.is_retryable());
+        assert!(!CoreError::Other("Win32 call failed".into()).is_retryable());
     }
 }
