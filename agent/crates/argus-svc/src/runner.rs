@@ -116,11 +116,7 @@ impl<T: HttpTransport, C: Clock, S: Sleeper> Runner<T, C, S> {
     /// Pull fresh config and persist it beside the identity.
     pub fn refresh_config(&mut self) -> Result<(), CoreError> {
         let cfg = self.client.refresh_config()?;
-        let bytes = serde_json::to_vec_pretty(&cfg)?;
-        if let Some(dir) = self.config_path.parent() {
-            std::fs::create_dir_all(dir)?;
-        }
-        std::fs::write(&self.config_path, bytes)?;
+        super::config_store::save(&self.config_path, &cfg)?;
         self.config = cfg;
         Ok(())
     }

@@ -1,1 +1,235 @@
-fn main() {}
+use std::path::PathBuf;
+use std::time::{Duration, Instant};
+
+use anyhow::{bail, Context};
+use argus_core::client::Client;
+use argus_core::clock::{SystemClock, ThreadSleeper};
+use argus_core::protocol::EnrollRequest;
+use argus_core::queue::{Queue, DEFAULT_CAP_BYTES};
+use argus_core::transport::ReqwestTransport;
+use argus_svc::control::StopSignal;
+use argus_svc::{config_store, identity, paths};
+
+const CONFIG_REFRESH_INTERVAL: Duration = Duration::from_secs(15 * 60);
+const HEALTH_LOG_INTERVAL: Duration = Duration::from_secs(30);
+
+#[cfg(windows)]
+fn program_data() -> anyhow::Result<PathBuf> {
+    use std::os::windows::ffi::OsStringExt;
+
+    use windows::Win32::Foundation::HANDLE;
+    use windows::Win32::System::Com::CoTaskMemFree;
+    use windows::Win32::UI::Shell::{
+        FOLDERID_ProgramData, SHGetKnownFolderPath, KNOWN_FOLDER_FLAG,
+    };
+
+    unsafe {
+        let raw = SHGetKnownFolderPath(
+            &FOLDERID_ProgramData,
+            KNOWN_FOLDER_FLAG(0),
+            HANDLE::default(),
+        )?;
+        let length = (0..).take_while(|i| *raw.0.add(*i) != 0).count();
+        let path = std::ffi::OsString::from_wide(std::slice::from_raw_parts(raw.0, length));
+        CoTaskMemFree(Some(raw.0.cast()));
+        Ok(PathBuf::from(path))
+    }
+}
+
+#[cfg(not(windows))]
+fn program_data() -> anyhow::Result<PathBuf> {
+    Ok(std::env::var_os("ARGUS_PROGRAMDATA")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("/tmp/argus-programdata")))
+}
+
+#[cfg(windows)]
+fn hostname() -> String {
+    use windows::core::PWSTR;
+    use windows::Win32::System::WindowsProgramming::GetComputerNameW;
+
+    let mut buffer = [0u16; 256];
+    let mut length = buffer.len() as u32;
+    unsafe {
+        if GetComputerNameW(PWSTR(buffer.as_mut_ptr()), &mut length).is_ok() {
+            return String::from_utf16_lossy(&buffer[..length as usize]);
+        }
+    }
+    "unknown".into()
+}
+
+#[cfg(not(windows))]
+fn hostname() -> String {
+    std::env::var("HOSTNAME").unwrap_or_else(|_| "unknown".into())
+}
+
+#[cfg(windows)]
+fn os_version() -> String {
+    use windows::Win32::System::SystemInformation::{GetVersionExW, OSVERSIONINFOW};
+
+    let mut version = OSVERSIONINFOW {
+        dwOSVersionInfoSize: std::mem::size_of::<OSVERSIONINFOW>() as u32,
+        ..Default::default()
+    };
+    unsafe {
+        if GetVersionExW(&mut version).is_ok() {
+            return format!(
+                "Windows {}.{}.{}",
+                version.dwMajorVersion, version.dwMinorVersion, version.dwBuildNumber
+            );
+        }
+    }
+    "Windows unknown".into()
+}
+
+#[cfg(not(windows))]
+fn os_version() -> String {
+    format!("{} {}", std::env::consts::OS, std::env::consts::ARCH)
+}
+
+fn enrollment_token() -> Option<String> {
+    std::env::var("ARGUS_ENROLLMENT_TOKEN")
+        .ok()
+        .or_else(|| option_env!("ARGUS_ENROLLMENT_TOKEN").map(str::to_owned))
+}
+
+fn run_loop(stop: StopSignal) -> anyhow::Result<()> {
+    let program_data = program_data()?;
+    let install_dir = paths::install_dir(&program_data);
+    std::fs::create_dir_all(&install_dir)?;
+    std::fs::create_dir_all(paths::log_dir(&program_data))?;
+
+    let identity_path = paths::identity_path(&program_data);
+    let config_path = paths::config_path(&program_data);
+    let config = config_store::load_or_default(&config_path)?;
+    let existing = identity::load(&identity_path)?;
+    let needs_enrollment = existing.is_none();
+
+    let base_url = std::env::var("ARGUS_BASE_URL")
+        .unwrap_or_else(|_| "https://argus.nexityservices.com".into());
+    let transport = ReqwestTransport::new()?;
+    let mut client = Client::new(transport, SystemClock, ThreadSleeper, base_url);
+    if let Some(existing) = existing {
+        client.set_identity(existing);
+    }
+    let queue = Queue::open(&install_dir.join("queue"), DEFAULT_CAP_BYTES)?;
+    let mut runner = argus_svc::runner::Runner::new(client, queue, config, config_path.clone());
+
+    if needs_enrollment {
+        let request = EnrollRequest {
+            token: enrollment_token()
+                .context("ARGUS_ENROLLMENT_TOKEN is required for a device without an identity")?,
+            hostname: hostname(),
+            os_version: os_version(),
+            agent_version: env!("CARGO_PKG_VERSION").into(),
+        };
+        runner.ensure_enrolled(&request, &identity_path)?;
+        config_store::save(&config_path, runner.config())?;
+    }
+
+    #[cfg(windows)]
+    let mut helpers =
+        argus_svc::windows::sessions::SessionSupervisor::new(&install_dir.join("ses.exe"));
+
+    let mut next_refresh = Instant::now() + CONFIG_REFRESH_INTERVAL;
+    let mut next_drain = Instant::now();
+    let mut next_health = Instant::now();
+    while !stop.is_stopped() {
+        let now = Instant::now();
+        if now >= next_refresh {
+            if let Err(error) = runner.refresh_config() {
+                tracing::warn!(%error, "config refresh failed; keeping last known-good config");
+            }
+            next_refresh = Instant::now() + CONFIG_REFRESH_INTERVAL;
+        }
+        if now >= next_drain {
+            match runner.drain() {
+                Ok(sent) => tracing::debug!(sent, "event queue drain complete"),
+                Err(error) => tracing::warn!(%error, "event queue drain failed"),
+            }
+            let interval = runner.config().upload.batch_interval_s.max(1);
+            next_drain = Instant::now() + Duration::from_secs(u64::from(interval));
+        }
+
+        #[cfg(windows)]
+        helpers.reconcile();
+
+        if now >= next_health {
+            #[cfg(windows)]
+            tracing::info!(
+                helpers = helpers.active_count(),
+                restarts = helpers.restart_count(),
+                "agent health"
+            );
+            #[cfg(not(windows))]
+            tracing::info!("agent console health");
+            next_health = now + HEALTH_LOG_INTERVAL;
+        }
+
+        let next_work = next_drain.min(next_refresh).min(next_health);
+        let wait = next_work
+            .saturating_duration_since(Instant::now())
+            .min(Duration::from_secs(1));
+        stop.wait(wait);
+    }
+
+    #[cfg(windows)]
+    helpers.stop_all();
+    Ok(())
+}
+
+#[cfg(windows)]
+fn install_service() -> anyhow::Result<()> {
+    let exe = std::env::current_exe()?;
+    argus_svc::windows::service::install(exe.as_os_str())?;
+    Ok(())
+}
+
+#[cfg(not(windows))]
+fn install_service() -> anyhow::Result<()> {
+    bail!("service installation is only supported on Windows")
+}
+
+#[cfg(windows)]
+fn uninstall_service() -> anyhow::Result<()> {
+    argus_svc::windows::service::uninstall()?;
+    Ok(())
+}
+
+#[cfg(not(windows))]
+fn uninstall_service() -> anyhow::Result<()> {
+    bail!("service removal is only supported on Windows")
+}
+
+fn run_console() -> anyhow::Result<()> {
+    run_loop(StopSignal::default())
+}
+
+#[cfg(windows)]
+fn run_as_service() -> anyhow::Result<()> {
+    argus_svc::windows::service::run(run_loop)?;
+    Ok(())
+}
+
+#[cfg(not(windows))]
+fn run_as_service() -> anyhow::Result<()> {
+    bail!("Windows service dispatch is unavailable; use --console on this platform")
+}
+
+fn main() -> anyhow::Result<()> {
+    tracing_subscriber::fmt()
+        .with_env_filter(std::env::var("ARGUS_LOG").unwrap_or_else(|_| "info".into()))
+        .init();
+
+    let args: Vec<String> = std::env::args().collect();
+    if args.iter().any(|a| a == "--install") {
+        return install_service();
+    }
+    if args.iter().any(|a| a == "--uninstall") {
+        return uninstall_service();
+    }
+    if args.iter().any(|a| a == "--console") {
+        return run_console();
+    }
+    run_as_service()
+}

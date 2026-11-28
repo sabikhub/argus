@@ -9,6 +9,7 @@ use std::os::windows::ffi::OsStrExt;
 
 use windows::core::{PCWSTR, PWSTR};
 use windows::Win32::Foundation::ERROR_SERVICE_EXISTS;
+use windows::Win32::Storage::FileSystem::DELETE;
 use windows::Win32::System::Services::*;
 
 pub const SERVICE_NAME: &str = "argus-svc";
@@ -141,7 +142,103 @@ pub fn uninstall() -> windows::core::Result<()> {
             SC_MANAGER_CONNECT,
         )?);
         let name = wide(SERVICE_NAME);
-        let service = ServiceHandle(OpenServiceW(scm.0, PCWSTR(name.as_ptr()), DELETE)?);
+        let service = ServiceHandle(OpenServiceW(scm.0, PCWSTR(name.as_ptr()), DELETE.0)?);
         DeleteService(service.0)
     }
+}
+
+use std::sync::atomic::{AtomicIsize, Ordering};
+use std::sync::OnceLock;
+
+use crate::control::StopSignal;
+
+type ServiceRunner = fn(StopSignal) -> anyhow::Result<()>;
+
+static RUNNER: OnceLock<ServiceRunner> = OnceLock::new();
+static STOP: OnceLock<StopSignal> = OnceLock::new();
+static STATUS_HANDLE: AtomicIsize = AtomicIsize::new(0);
+
+fn report_status(
+    state: SERVICE_STATUS_CURRENT_STATE,
+    accepted: u32,
+    wait_hint: u32,
+    exit_code: u32,
+    specific_exit: u32,
+) -> windows::core::Result<()> {
+    let handle = SERVICE_STATUS_HANDLE(STATUS_HANDLE.load(Ordering::SeqCst) as *mut _);
+    let status = SERVICE_STATUS {
+        dwServiceType: SERVICE_WIN32_OWN_PROCESS,
+        dwCurrentState: state,
+        dwControlsAccepted: accepted,
+        dwWin32ExitCode: exit_code,
+        dwServiceSpecificExitCode: specific_exit,
+        dwCheckPoint: 0,
+        dwWaitHint: wait_hint,
+    };
+    unsafe { SetServiceStatus(handle, &status) }
+}
+
+unsafe extern "system" fn control_handler(
+    control: u32,
+    _event_type: u32,
+    _event_data: *mut std::ffi::c_void,
+    _context: *mut std::ffi::c_void,
+) -> u32 {
+    if matches!(control, SERVICE_CONTROL_STOP | SERVICE_CONTROL_SHUTDOWN) {
+        if let Some(stop) = STOP.get() {
+            stop.stop();
+        }
+        let _ = report_status(SERVICE_STOP_PENDING, 0, 5_000, 0, 0);
+    }
+    0
+}
+
+unsafe extern "system" fn service_main(_argc: u32, _argv: *mut PWSTR) {
+    let name = wide(SERVICE_NAME);
+    let handle =
+        match RegisterServiceCtrlHandlerExW(PCWSTR(name.as_ptr()), Some(control_handler), None) {
+            Ok(handle) => handle,
+            Err(error) => {
+                tracing::error!(%error, "could not register the service control handler");
+                return;
+            }
+        };
+    STATUS_HANDLE.store(handle.0 as isize, Ordering::SeqCst);
+    let _ = report_status(SERVICE_START_PENDING, 0, 10_000, 0, 0);
+    let _ = report_status(
+        SERVICE_RUNNING,
+        SERVICE_ACCEPT_STOP | SERVICE_ACCEPT_SHUTDOWN | SERVICE_ACCEPT_SESSIONCHANGE,
+        0,
+        0,
+        0,
+    );
+
+    let stop = STOP
+        .get()
+        .expect("dispatcher initialized stop signal")
+        .clone();
+    let result = RUNNER.get().expect("dispatcher initialized runner")(stop);
+    let (exit_code, specific_exit) = if let Err(error) = result {
+        tracing::error!(%error, "service loop stopped with an error");
+        (1, 1)
+    } else {
+        (0, 0)
+    };
+    let _ = report_status(SERVICE_STOPPED, 0, 0, exit_code, specific_exit);
+}
+
+/// Connect the portable service body to the Windows SCM dispatcher.
+pub fn run(runner: ServiceRunner) -> windows::core::Result<()> {
+    STOP.set(StopSignal::default())
+        .expect("service dispatcher called twice");
+    RUNNER.set(runner).expect("service dispatcher called twice");
+    let mut name = wide(SERVICE_NAME);
+    let table = [
+        SERVICE_TABLE_ENTRYW {
+            lpServiceName: PWSTR(name.as_mut_ptr()),
+            lpServiceProc: Some(service_main),
+        },
+        SERVICE_TABLE_ENTRYW::default(),
+    ];
+    unsafe { StartServiceCtrlDispatcherW(table.as_ptr()) }
 }

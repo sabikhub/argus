@@ -1,5 +1,7 @@
 //! Argus Windows service support. See `agent/SAFETY.md`.
 
+pub mod config_store;
+pub mod control;
 pub mod identity;
 pub mod paths;
 pub mod runner;

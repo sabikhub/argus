@@ -3,6 +3,10 @@
 //! Takes the user's own token via WTSQueryUserToken, so the helper runs as the
 //! logged-in user and can see that user's desktop. No elevation or injection.
 
+use std::collections::{HashMap, HashSet};
+use std::path::Path;
+use std::time::{Duration, Instant};
+
 use windows::core::{PCWSTR, PWSTR};
 use windows::Win32::Foundation::{CloseHandle, HANDLE, STILL_ACTIVE};
 use windows::Win32::System::RemoteDesktop::*;
@@ -93,7 +97,7 @@ pub fn launch_helper(session_id: u32, exe: &str) -> windows::core::Result<Helper
         let token = OwnedHandle(token);
 
         let mut desktop = wide("winsta0\\default");
-        let mut startup = STARTUPINFOW {
+        let startup = STARTUPINFOW {
             cb: std::mem::size_of::<STARTUPINFOW>() as u32,
             lpDesktop: PWSTR(desktop.as_mut_ptr()),
             ..Default::default()
@@ -126,4 +130,144 @@ pub fn launch_helper(session_id: u32, exe: &str) -> windows::core::Result<Helper
 
 fn wide(value: &str) -> Vec<u16> {
     value.encode_utf16().chain(std::iter::once(0)).collect()
+}
+
+use crate::watchdog::{Action, Exit, Policy, Watchdog};
+
+struct Child {
+    process: HelperProcess,
+    started: Instant,
+}
+
+/// Reconciles desired active sessions with running helpers and restart policy.
+pub struct SessionSupervisor {
+    exe: String,
+    children: HashMap<u32, Child>,
+    watchdogs: HashMap<u32, Watchdog>,
+    restart_at: HashMap<u32, Instant>,
+    stopped: HashSet<u32>,
+}
+
+impl SessionSupervisor {
+    pub fn new(exe: &Path) -> Self {
+        Self {
+            exe: exe.to_string_lossy().into_owned(),
+            children: HashMap::new(),
+            watchdogs: HashMap::new(),
+            restart_at: HashMap::new(),
+            stopped: HashSet::new(),
+        }
+    }
+
+    pub fn active_count(&self) -> usize {
+        self.children.len()
+    }
+
+    pub fn restart_count(&self) -> u32 {
+        self.watchdogs.values().map(Watchdog::restarts).sum()
+    }
+
+    fn crashed(&mut self, session_id: u32) {
+        let watchdog = self
+            .watchdogs
+            .entry(session_id)
+            .or_insert_with(|| Watchdog::new(Policy::default()));
+        match watchdog.on_exit(Exit::Crashed) {
+            Action::Restart(delay) => {
+                self.restart_at.insert(session_id, Instant::now() + delay);
+            }
+            Action::Stop => {
+                self.stopped.insert(session_id);
+                self.restart_at.remove(&session_id);
+                tracing::error!(session_id, "helper restart budget exhausted");
+            }
+        }
+    }
+
+    pub fn reconcile(&mut self) {
+        let now = Instant::now();
+        let active: HashSet<u32> = active_sessions().into_iter().map(|s| s.id).collect();
+
+        let known: HashSet<u32> = self
+            .children
+            .keys()
+            .chain(self.watchdogs.keys())
+            .chain(self.stopped.iter())
+            .copied()
+            .collect();
+        let ended: Vec<u32> = known
+            .into_iter()
+            .filter(|id| !active.contains(id))
+            .collect();
+        for id in ended {
+            if let Some(child) = self.children.remove(&id) {
+                let _ = child.process.stop();
+            }
+            self.watchdogs.remove(&id);
+            self.restart_at.remove(&id);
+            self.stopped.remove(&id);
+        }
+
+        let exited: Vec<u32> = self
+            .children
+            .iter()
+            .filter_map(|(id, child)| match child.process.has_exited() {
+                Ok(true) => Some(*id),
+                Ok(false) => None,
+                Err(error) => {
+                    tracing::warn!(%error, session_id = *id, "could not poll helper");
+                    None
+                }
+            })
+            .collect();
+        for id in exited {
+            let child = self.children.remove(&id).expect("exited child exists");
+            if child.started.elapsed() >= Duration::from_secs(60) {
+                if let Some(watchdog) = self.watchdogs.get_mut(&id) {
+                    watchdog.note_healthy();
+                }
+            }
+            tracing::warn!(session_id = id, "helper exited unexpectedly");
+            self.crashed(id);
+        }
+
+        for id in active {
+            if self.children.contains_key(&id) || self.stopped.contains(&id) {
+                continue;
+            }
+            if self.restart_at.get(&id).is_some_and(|at| *at > now) {
+                continue;
+            }
+            match launch_helper(id, &self.exe) {
+                Ok(process) => {
+                    tracing::info!(
+                        session_id = id,
+                        process_id = process.process_id(),
+                        "helper started"
+                    );
+                    self.children.insert(
+                        id,
+                        Child {
+                            process,
+                            started: now,
+                        },
+                    );
+                    self.restart_at.remove(&id);
+                }
+                Err(error) => {
+                    tracing::warn!(%error, session_id = id, "could not launch helper");
+                    self.crashed(id);
+                }
+            }
+        }
+    }
+
+    pub fn stop_all(&mut self) {
+        for (_, child) in self.children.drain() {
+            let _ = child.process.stop();
+        }
+        self.watchdogs.clear();
+        self.restart_at.clear();
+        self.stopped.clear();
+    }
 }

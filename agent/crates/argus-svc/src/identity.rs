@@ -101,7 +101,7 @@ pub fn load(path: &Path) -> Result<Option<DeviceIdentity>, CoreError> {
     }
 }
 
-fn write_durable(path: &Path, bytes: &[u8]) -> Result<(), CoreError> {
+pub(crate) fn write_durable(path: &Path, bytes: &[u8]) -> Result<(), CoreError> {
     if let Some(dir) = path.parent() {
         fs::create_dir_all(dir)?;
     }
