@@ -6,7 +6,7 @@ from functools import wraps
 import pytest
 from asgiref.sync import async_to_sync
 from channels.db import database_sync_to_async
-from channels.testing import WebsocketCommunicator
+from channels.testing import HttpCommunicator, WebsocketCommunicator
 from django.utils import timezone
 
 from argus.asgi import application
@@ -47,6 +47,15 @@ def communicator(device, **kwargs):
 
 def get_device(device_id):
     return Device.objects.get(pk=device_id)
+
+
+@async_test
+async def test_plain_http_still_uses_django():
+    http = HttpCommunicator(
+        application, "GET", "/api/agent/config", headers=[(b"host", b"localhost")]
+    )
+    response = await http.get_response()
+    assert response["status"] == 401
 
 
 @async_test
