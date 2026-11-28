@@ -44,6 +44,7 @@ class Device(TenantModel):
     agent_version = models.CharField(max_length=32)
     status = models.CharField(max_length=10, choices=Status.choices, default=Status.OFFLINE)
     last_seen = models.DateTimeField(null=True, blank=True)
+    last_graceful_shutdown_at = models.DateTimeField(null=True, blank=True)
     health = models.JSONField(default=dict, blank=True)
     revoked = models.BooleanField(default=False)
     enrolled_at = models.DateTimeField(auto_now_add=True)

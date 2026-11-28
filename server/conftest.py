@@ -93,6 +93,12 @@ def agent_session(company, device):
 
 
 @pytest.fixture(autouse=True)
+def _in_memory_channel_layers(settings):
+    """Keep WebSocket tests independent of Redis while production uses channels-redis."""
+    settings.CHANNEL_LAYERS = {"default": {"BACKEND": "channels.layers.InMemoryChannelLayer"}}
+
+
+@pytest.fixture(autouse=True)
 def _plain_static_storage(settings):
     """Templates use {% static %}; the manifest storage needs collectstatic, which tests never run."""
     settings.STORAGES = {
