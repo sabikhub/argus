@@ -3,11 +3,11 @@ use std::time::{Duration, Instant};
 
 use anyhow::{bail, Context};
 use argus_core::client::Client;
-use argus_core::clock::{SystemClock, ThreadSleeper};
+use argus_core::clock::SystemClock;
 use argus_core::protocol::EnrollRequest;
 use argus_core::queue::{Queue, DEFAULT_CAP_BYTES};
-use argus_core::transport::ReqwestTransport;
 use argus_svc::control::StopSignal;
+use argus_svc::http::{ServiceSleeper, ServiceTransport};
 use argus_svc::{config_store, identity, paths};
 
 const CONFIG_REFRESH_INTERVAL: Duration = Duration::from_secs(15 * 60);
@@ -107,8 +107,13 @@ fn run_loop(stop: StopSignal) -> anyhow::Result<()> {
 
     let base_url = std::env::var("ARGUS_BASE_URL")
         .unwrap_or_else(|_| "https://argus.nexityservices.com".into());
-    let transport = ReqwestTransport::new()?;
-    let mut client = Client::new(transport, SystemClock, ThreadSleeper, base_url);
+    let transport = ServiceTransport::new(stop.clone())?;
+    let mut client = Client::new(
+        transport,
+        SystemClock,
+        ServiceSleeper::new(stop.clone()),
+        base_url,
+    );
     if let Some(existing) = existing {
         client.set_identity(existing);
     }

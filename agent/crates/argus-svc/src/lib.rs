@@ -2,6 +2,7 @@
 
 pub mod config_store;
 pub mod control;
+pub mod http;
 pub mod identity;
 pub mod paths;
 pub mod runner;

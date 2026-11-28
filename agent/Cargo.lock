@@ -49,6 +49,7 @@ dependencies = [
  "anyhow",
  "argus-core",
  "chrono",
+ "reqwest",
  "serde",
  "serde_json",
  "tempfile",
