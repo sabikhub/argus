@@ -12,8 +12,12 @@ pub mod config;
 pub mod crypto;
 mod durable;
 pub mod error;
+pub mod input_count;
+pub mod keystrokes;
+pub mod privacy;
 pub mod protocol;
 pub mod queue;
+pub mod screenshot_schedule;
 pub mod transport;
 pub mod websocket;
 
