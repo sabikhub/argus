@@ -17,8 +17,21 @@ use argus_svc::{config_store, identity, paths};
 
 const CONFIG_REFRESH_INTERVAL: Duration = Duration::from_secs(15 * 60);
 
-#[cfg(windows)]
+/// Root that holds the install folder.
+///
+/// `ARGUS_PROGRAMDATA` overrides the platform default on every OS. It exists so a
+/// test run (or an org that relocates ProgramData) can point the agent somewhere
+/// else. On Windows the default comes from `SHGetKnownFolderPath`; honouring the
+/// override there too means tests never write into the real `C:\ProgramData`.
 fn program_data() -> anyhow::Result<PathBuf> {
+    if let Some(path) = std::env::var_os("ARGUS_PROGRAMDATA") {
+        return Ok(PathBuf::from(path));
+    }
+    default_program_data()
+}
+
+#[cfg(windows)]
+fn default_program_data() -> anyhow::Result<PathBuf> {
     use std::os::windows::ffi::OsStringExt;
 
     use windows::Win32::Foundation::HANDLE;
@@ -41,10 +54,8 @@ fn program_data() -> anyhow::Result<PathBuf> {
 }
 
 #[cfg(not(windows))]
-fn program_data() -> anyhow::Result<PathBuf> {
-    Ok(std::env::var_os("ARGUS_PROGRAMDATA")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("/tmp/argus-programdata")))
+fn default_program_data() -> anyhow::Result<PathBuf> {
+    Ok(PathBuf::from("/tmp/argus-programdata"))
 }
 
 #[cfg(windows)]
@@ -132,7 +143,12 @@ fn run_loop(stop: StopSignal) -> anyhow::Result<()> {
             os_version: os_version(),
             agent_version: env!("CARGO_PKG_VERSION").into(),
         };
-        runner.ensure_enrolled(&request, &identity_path)?;
+        // Log before propagating: on a headless service this is the only record
+        // that enrollment failed and why.
+        if let Err(error) = runner.ensure_enrolled(&request, &identity_path) {
+            tracing::error!(%error, "enrollment failed; the agent will retry on next start");
+            return Err(error.into());
+        }
         config_store::save(&config_path, runner.config())?;
     }
     runner.connect_websocket(&base_url)?;
@@ -243,11 +259,10 @@ fn run_as_service() -> anyhow::Result<()> {
 }
 
 fn main() -> anyhow::Result<()> {
-    tracing_subscriber::fmt()
-        .with_env_filter(std::env::var("ARGUS_LOG").unwrap_or_else(|_| "info".into()))
-        .init();
-
     let args: Vec<String> = std::env::args().collect();
+    // A service has no console, so logs go to a file under the install dir as well
+    // as stdout. Without this a failed start-up leaves no trace at all.
+    init_logging();
     if args.iter().any(|a| a == "--install") {
         return install_service();
     }
@@ -258,4 +273,38 @@ fn main() -> anyhow::Result<()> {
         return run_console();
     }
     run_as_service()
+}
+
+/// Install the global logger: stdout, plus `logs/argus.log` when the install dir
+/// is resolvable. A logging failure must never stop the agent from working, so it
+/// degrades to stdout-only rather than returning an error.
+fn init_logging() {
+    use tracing_subscriber::layer::SubscriberExt;
+    use tracing_subscriber::util::SubscriberInitExt;
+
+    let filter = std::env::var("ARGUS_LOG").unwrap_or_else(|_| "info".into());
+    let env_filter = || tracing_subscriber::EnvFilter::new(filter.clone());
+
+    let file = program_data()
+        .ok()
+        .and_then(|root| {
+            let dir = paths::log_dir(&root);
+            std::fs::create_dir_all(&dir).ok()?;
+            std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(dir.join("argus.log"))
+                .ok()
+        })
+        .map(|f| {
+            tracing_subscriber::fmt::layer()
+                .with_ansi(false)
+                .with_writer(std::sync::Mutex::new(f))
+        });
+
+    tracing_subscriber::registry()
+        .with(env_filter())
+        .with(tracing_subscriber::fmt::layer())
+        .with(file)
+        .init();
 }
