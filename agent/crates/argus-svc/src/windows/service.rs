@@ -8,7 +8,9 @@ use std::ffi::OsStr;
 use std::os::windows::ffi::OsStrExt;
 
 use windows::core::{PCWSTR, PWSTR};
-use windows::Win32::Foundation::{ERROR_SERVICE_EXISTS, ERROR_SERVICE_SPECIFIC_ERROR};
+use windows::Win32::Foundation::{
+    ERROR_ALREADY_EXISTS, ERROR_SERVICE_EXISTS, ERROR_SERVICE_SPECIFIC_ERROR,
+};
 use windows::Win32::Storage::FileSystem::DELETE;
 use windows::Win32::System::Services::*;
 
@@ -229,9 +231,15 @@ unsafe extern "system" fn service_main(_argc: u32, _argv: *mut PWSTR) {
 
 /// Connect the portable service body to the Windows SCM dispatcher.
 pub fn run(runner: ServiceRunner) -> windows::core::Result<()> {
-    STOP.set(StopSignal::default())
-        .expect("service dispatcher called twice");
-    RUNNER.set(runner).expect("service dispatcher called twice");
+    // `OnceLock::set` returns the rejected value on failure, and `StopSignal` is
+    // deliberately not `Debug`, so `.expect()` cannot format it. A second call is
+    // a bug in our own startup path, not a runtime condition: report it plainly.
+    if STOP.set(StopSignal::default()).is_err() || RUNNER.set(runner).is_err() {
+        return Err(windows::core::Error::new(
+            ERROR_ALREADY_EXISTS.to_hresult(),
+            "ServiceDispatcher::run called twice",
+        ));
+    }
     let mut name = wide(SERVICE_NAME);
     let table = [
         SERVICE_TABLE_ENTRYW {
