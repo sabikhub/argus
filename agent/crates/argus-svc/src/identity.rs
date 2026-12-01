@@ -1,6 +1,14 @@
 //! Device identity persistence. On Windows the key material is encrypted with
-//! DPAPI at machine scope; elsewhere the bytes pass through so the logic is
-//! testable. The device key is a bearer credential for the whole device.
+//! DPAPI bound to the *service account*; elsewhere the bytes pass through so the
+//! logic is testable.
+//!
+//! The device key is a bearer credential for the whole device, so who can decrypt
+//! it matters. `CRYPTPROTECT_LOCAL_MACHINE` is deliberately NOT used: Microsoft
+//! documents that with that flag "any user on the computer ... can decrypt the
+//! data", and the install folder lives under ProgramData where inherited ACLs let
+//! standard users read files. A monitored employee could then lift the key and
+//! impersonate the device. Without the flag the blob binds to the user who sealed
+//! it — the LocalSystem service — so an interactive user cannot unseal it.
 
 use std::fs;
 use std::io::Write;
@@ -13,8 +21,7 @@ use argus_core::CoreError;
 mod protect {
     use windows::Win32::Foundation::{LocalFree, HLOCAL};
     use windows::Win32::Security::Cryptography::{
-        CryptProtectData, CryptUnprotectData, CRYPTPROTECT_LOCAL_MACHINE,
-        CRYPTPROTECT_UI_FORBIDDEN, CRYPT_INTEGER_BLOB,
+        CryptProtectData, CryptUnprotectData, CRYPTPROTECT_UI_FORBIDDEN, CRYPT_INTEGER_BLOB,
     };
 
     use super::*;
@@ -49,7 +56,7 @@ mod protect {
                 None,
                 None,
                 None,
-                CRYPTPROTECT_LOCAL_MACHINE | CRYPTPROTECT_UI_FORBIDDEN,
+                CRYPTPROTECT_UI_FORBIDDEN,
                 &mut out,
             )
             .map_err(|e| CoreError::Other(format!("CryptProtectData: {e}")))?;

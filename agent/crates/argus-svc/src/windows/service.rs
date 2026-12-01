@@ -15,6 +15,10 @@ use windows::Win32::Storage::FileSystem::DELETE;
 use windows::Win32::System::Services::*;
 
 pub const SERVICE_NAME: &str = "argus-svc";
+/// Account the service must run under. `WTSQueryUserToken` requires LocalSystem
+/// plus SE_TCB_NAME, so any other account means no session helper is ever
+/// launched and the machine silently reports nothing.
+const LOCAL_SYSTEM_ACCOUNT: &str = r"NT AUTHORITY\LocalSystem";
 pub const DISPLAY_NAME: &str = "Argus Monitoring Agent";
 pub const DESCRIPTION: &str = concat!(
     "Argus employee monitoring agent, deployed by ",
@@ -75,6 +79,22 @@ fn configure(service: SC_HANDLE, description: &mut [u16]) -> windows::core::Resu
             service,
             SERVICE_CONFIG_FAILURE_ACTIONS,
             Some((&mut recovery as *mut SERVICE_FAILURE_ACTIONSW).cast()),
+        )?;
+
+        // Without this flag the actions above fire ONLY when the process dies
+        // without reporting SERVICE_STOPPED. Argus reports SERVICE_STOPPED with a
+        // non-zero exit code on a start-up failure (no network, missing token,
+        // corrupt identity), so recovery would never run and the PC would sit
+        // offline until someone noticed. MSDN: fFailureActionsOnNonCrashFailures
+        // queues actions when the service enters SERVICE_STOPPED with a
+        // dwWin32ExitCode other than ERROR_SUCCESS.
+        let mut flag = SERVICE_FAILURE_ACTIONS_FLAG {
+            fFailureActionsOnNonCrashFailures: true.into(),
+        };
+        ChangeServiceConfig2W(
+            service,
+            SERVICE_CONFIG_FAILURE_ACTIONS_FLAG,
+            Some((&mut flag as *mut SERVICE_FAILURE_ACTIONS_FLAG).cast()),
         )
     }
 }
@@ -113,6 +133,12 @@ pub fn install(exe_path: &OsStr) -> windows::core::Result<()> {
                     PCWSTR(name.as_ptr()),
                     SERVICE_ALL_ACCESS,
                 )?);
+                // Set the account explicitly. Passing NULL preserves whatever the
+                // existing service uses, and a service not running as LocalSystem
+                // cannot call WTSQueryUserToken, so no session helper would ever
+                // start. An empty password means "the LocalSystem account".
+                let account = wide(LOCAL_SYSTEM_ACCOUNT);
+                let empty = wide("");
                 ChangeServiceConfigW(
                     handle.0,
                     SERVICE_WIN32_OWN_PROCESS,
@@ -122,8 +148,8 @@ pub fn install(exe_path: &OsStr) -> windows::core::Result<()> {
                     PCWSTR::null(),
                     None,
                     PCWSTR::null(),
-                    PCWSTR::null(),
-                    PCWSTR::null(),
+                    PCWSTR(account.as_ptr()),
+                    PCWSTR(empty.as_ptr()),
                     PCWSTR(display.as_ptr()),
                 )?;
                 handle
@@ -187,10 +213,15 @@ unsafe extern "system" fn control_handler(
     _context: *mut std::ffi::c_void,
 ) -> u32 {
     if matches!(control, SERVICE_CONTROL_STOP | SERVICE_CONTROL_SHUTDOWN) {
+        // Report STOP_PENDING before waking the worker. If the worker ran first it
+        // could report SERVICE_STOPPED before this handler reported STOP_PENDING,
+        // leaving SCM with a backwards transition and `sc stop` apparently hung.
+        if let Err(error) = report_status(SERVICE_STOP_PENDING, 0, 5_000, 0, 0) {
+            tracing::warn!(%error, "could not report SERVICE_STOP_PENDING");
+        }
         if let Some(stop) = STOP.get() {
             stop.stop();
         }
-        let _ = report_status(SERVICE_STOP_PENDING, 0, 5_000, 0, 0);
     }
     0
 }

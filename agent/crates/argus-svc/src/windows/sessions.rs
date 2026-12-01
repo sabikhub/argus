@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 
 use windows::core::{PCWSTR, PWSTR};
 use windows::Win32::Foundation::{CloseHandle, HANDLE, STILL_ACTIVE};
+use windows::Win32::System::Environment::{CreateEnvironmentBlock, DestroyEnvironmentBlock};
 use windows::Win32::System::RemoteDesktop::*;
 use windows::Win32::System::Threading::*;
 
@@ -92,6 +93,14 @@ pub fn launch_helper(session_id: u32, exe: &str) -> windows::core::Result<Helper
         WTSQueryUserToken(session_id, &mut token)?;
         let token = OwnedHandle(token);
 
+        // Build the environment from the *user's* token. Passing NULL would give
+        // the helper the LocalSystem service environment, so USERPROFILE,
+        // APPDATA, LOCALAPPDATA, TEMP and USERNAME would all describe SYSTEM —
+        // any profile-dependent code would read or write the wrong place.
+        let mut environment = std::ptr::null_mut();
+        CreateEnvironmentBlock(&mut environment, token.0, false)?;
+        let environment = EnvironmentBlock(environment);
+
         let mut desktop = wide("winsta0\\default");
         let startup = STARTUPINFOW {
             cb: std::mem::size_of::<STARTUPINFOW>() as u32,
@@ -102,6 +111,16 @@ pub fn launch_helper(session_id: u32, exe: &str) -> windows::core::Result<Helper
         let mut command = wide(&format!("\"{exe}\""));
         let mut process = PROCESS_INFORMATION::default();
 
+        // Start in the install directory, not the service's working directory
+        // (usually System32).
+        let workdir = wide(
+            std::path::Path::new(exe)
+                .parent()
+                .map(|p| p.to_string_lossy().into_owned())
+                .unwrap_or_default()
+                .as_str(),
+        );
+
         CreateProcessAsUserW(
             token.0,
             PCWSTR(application.as_ptr()),
@@ -109,9 +128,9 @@ pub fn launch_helper(session_id: u32, exe: &str) -> windows::core::Result<Helper
             None,
             None,
             false,
-            CREATE_NO_WINDOW,
-            None,
-            PCWSTR::null(),
+            CREATE_NO_WINDOW | CREATE_UNICODE_ENVIRONMENT,
+            Some(environment.0),
+            PCWSTR(workdir.as_ptr()),
             &startup,
             &mut process,
         )?;
@@ -121,6 +140,20 @@ pub fn launch_helper(session_id: u32, exe: &str) -> windows::core::Result<Helper
             handle: OwnedHandle(process.hProcess),
             process_id: process.dwProcessId,
         })
+    }
+}
+
+/// Frees a `CreateEnvironmentBlock` result exactly once, including on the error
+/// path when `CreateProcessAsUserW` fails.
+struct EnvironmentBlock(*mut std::ffi::c_void);
+
+impl Drop for EnvironmentBlock {
+    fn drop(&mut self) {
+        if !self.0.is_null() {
+            unsafe {
+                let _ = DestroyEnvironmentBlock(self.0);
+            }
+        }
     }
 }
 
