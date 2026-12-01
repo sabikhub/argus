@@ -1,7 +1,12 @@
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use anyhow::{bail, Context};
+use anyhow::Context;
+// `bail!` is only reached from the `not(windows)` stubs below; importing it
+// unconditionally leaves an unused import on Windows (and clippy -D warnings
+// would fail the build there).
+#[cfg(not(windows))]
+use anyhow::bail;
 use argus_core::client::Client;
 use argus_core::clock::SystemClock;
 use argus_core::protocol::EnrollRequest;
