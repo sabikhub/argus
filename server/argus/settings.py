@@ -11,6 +11,10 @@ DEBUG = os.environ.get("DJANGO_DEBUG", "0") == "1"
 ALLOWED_HOSTS = os.environ.get("DJANGO_ALLOWED_HOSTS", "localhost,127.0.0.1").split(",")
 
 INSTALLED_APPS = [
+    # Must precede staticfiles: daphne replaces `runserver` with an ASGI server so
+    # /ws/agent is reachable. Without it `manage.py runserver` serves WSGI only and
+    # every WebSocket upgrade returns 404.
+    "daphne",
     "django.contrib.admin",
     "django.contrib.auth",
     "django.contrib.contenttypes",

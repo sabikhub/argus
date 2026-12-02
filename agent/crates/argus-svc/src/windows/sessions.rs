@@ -163,6 +163,23 @@ fn wide(value: &str) -> Vec<u16> {
 
 use crate::watchdog::{Action, Exit, Policy, Watchdog};
 
+/// Retry interval for a launch error that may clear on its own (no active session
+/// yet, session changing, transient SCM condition).
+const TRANSIENT_RETRY: Duration = Duration::from_secs(2);
+
+/// Retry interval for an error an operator must fix first. Long, but not infinite:
+/// installing as LocalSystem later should recover without a reboot.
+const PERMANENT_RETRY: Duration = Duration::from_secs(300);
+
+/// Errors that a plain retry will not fix. `WTSQueryUserToken` returns
+/// ERROR_PRIVILEGE_NOT_HELD when the caller is not LocalSystem; no amount of
+/// retrying changes that, so we must not spin or exhaust a crash budget.
+fn is_permanent_launch_error(error: &windows::core::Error) -> bool {
+    const ERROR_PRIVILEGE_NOT_HELD: i32 = 1314;
+    error.code().0 & 0xFFFF == ERROR_PRIVILEGE_NOT_HELD
+        || error.code() == windows::Win32::Foundation::E_ACCESSDENIED
+}
+
 struct Child {
     process: HelperProcess,
     started: Instant,
@@ -290,8 +307,25 @@ impl SessionSupervisor {
                     self.restart_at.remove(&id);
                 }
                 Err(error) => {
-                    tracing::warn!(%error, session_id = id, "could not launch helper");
-                    self.crashed(id);
+                    // A launch failure is NOT a crash: no process ever existed, so
+                    // counting it as one burns the restart budget and locks the
+                    // session out permanently. This is what a console run as a
+                    // normal user hits (WTSQueryUserToken needs LocalSystem), and
+                    // it must stay retryable once the service runs properly.
+                    if is_permanent_launch_error(&error) {
+                        // Retrying cannot succeed without an operator fix, so back
+                        // off for a long interval instead of spinning.
+                        tracing::error!(
+                            %error,
+                            session_id = id,
+                            "cannot launch session helper; check the service account runs as \
+                             LocalSystem. Will retry in {PERMANENT_RETRY:?}"
+                        );
+                        self.restart_at.insert(id, now + PERMANENT_RETRY);
+                    } else {
+                        tracing::warn!(%error, session_id = id, "could not launch helper");
+                        self.restart_at.insert(id, now + TRANSIENT_RETRY);
+                    }
                 }
             }
         }
