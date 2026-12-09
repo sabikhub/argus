@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-09  
 **Baseline:** `master` at `78bec01`; 1,100 server tests and 140 agent tests pass; agent formatting, Clippy, and safety gate pass.  
-**Approval gate:** Tasks 2–6 must not start until the named-pipe protocol in §2 is explicitly approved.
+**Approval gate:** Tasks 2–6 must not start until the named-pipe protocol in §2 is explicitly approved. **Approved by the user on 2026-12-09.**
 
 ## 1. Goal and boundaries
 
@@ -118,8 +118,8 @@ After **every** task, run from `agent/`:
 
 Commit each completed task separately with a message explaining why. Do not change `scripts/safety-gate.sh`.
 
-- [ ] **Task 1 — Protocol and plan.** Document this design and obtain explicit approval. Baseline gates are green. Commit the plan only; no capture code.
-- [ ] **Task 2 — Portable wire codec.** Add bounded frame DTOs and `Read`/`Write` codec functions in `argus-svc`. Test round trips, fragmented I/O, truncation, bad magic/version/kind, metadata/payload limits, and screenshot payload rules. Commit.
+- [x] **Task 1 — Protocol and plan.** Document this design and obtain explicit approval. Baseline gates are green. Commit the plan only; no capture code.
+- [x] **Task 2 — Portable wire codec.** Add bounded frame DTOs and `Read`/`Write` codec functions in `argus-svc`. Test round trips, fragmented I/O, truncation, bad magic/version/kind, metadata/payload limits, and screenshot payload rules. Commit.
 - [ ] **Task 3 — Durable intake and media uploader.** Add the service-owned session registry and capture intake with capture-ID dedupe/orphan cleanup. Share the queue safely. Add the core client's presigned-PUT operation and `Runner::drain_media`, including empty-batch session registration, already-uploaded handling, and ack-only-after-done. Use fake-transport and temporary-directory tests for retries, duplicates, ordering, and offline retention. Commit.
 - [ ] **Task 4 — Windows pipe endpoints and helper lifecycle.** Implement the local-only allow-only pipe ACL, PID/session authorisation, listener/shutdown, framed client with bounded retry queue, and the `ses.exe` entry point. Pass only capture config and health counters. Keep all of it behind `cfg(windows)` and API-check against `windows-0.58.0`. Commit as written-only Windows code.
 - [ ] **Task 5 — DXGI/GDI capture, privacy, and WebP.** Implement monitor enumeration, per-output duplication with staging reads and complete resource cleanup, GDI fallback, foreground app/UIA URL privacy context, gray blanking, RGBA conversion, and quality-70 encoding. Drive `ScreenshotSchedule` and send all monitors. Commit as written-only Windows code.

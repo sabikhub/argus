@@ -5,6 +5,7 @@ pub mod control;
 pub mod http;
 pub mod identity;
 pub mod paths;
+pub mod pipe_protocol;
 pub mod runner;
 pub mod watchdog;
 
