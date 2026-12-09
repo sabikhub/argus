@@ -2,8 +2,10 @@
 //!
 //! A small Tokio runtime owns the socket on a background thread. The synchronous
 //! `MessageSink` only queues serialized frames, leaving reconnects, fresh HMAC
-//! timestamps, and inbound command handling to that worker. No command executes
-//! an OS action in Plan 7.
+//! timestamps, and inbound command handling to that worker. An optional handler
+//! routes supported commands without coupling this crate to an operating system.
+
+use std::sync::Arc;
 
 use futures_util::{SinkExt, StreamExt};
 use tokio::sync::mpsc;
@@ -26,8 +28,7 @@ pub struct CommandOutcome {
     pub status: &'static str,
 }
 
-/// Plan 6b will provide the Windows session action. Until then every command is
-/// acknowledged locally as unsupported and nothing is executed.
+/// Default command policy: acknowledge every command as unsupported and do nothing.
 pub fn handle_command(command: AgentCommand) -> CommandOutcome {
     CommandOutcome {
         command,
@@ -35,10 +36,23 @@ pub fn handle_command(command: AgentCommand) -> CommandOutcome {
     }
 }
 
+pub type CommandHandler = Arc<dyn Fn(AgentCommand) -> CommandOutcome + Send + Sync + 'static>;
+
 pub fn handle_server_frame(frame: &str) -> Result<Vec<CommandOutcome>, CoreError> {
+    let handler: CommandHandler = Arc::new(handle_command);
+    handle_server_frame_with(frame, &handler)
+}
+
+pub fn handle_server_frame_with(
+    frame: &str,
+    handler: &CommandHandler,
+) -> Result<Vec<CommandOutcome>, CoreError> {
     let message: ServerMessage = serde_json::from_str(frame)?;
     Ok(match message {
-        ServerMessage::Commands { commands } => commands.into_iter().map(handle_command).collect(),
+        ServerMessage::Commands { commands } => commands
+            .into_iter()
+            .map(|command| handler(command))
+            .collect(),
         ServerMessage::Pong | ServerMessage::Unknown => Vec::new(),
     })
 }
@@ -90,8 +104,20 @@ pub struct WebSocketSink {
 
 impl WebSocketSink {
     pub fn new(base_url: &str, identity: DeviceIdentity) -> Result<Self, CoreError> {
+        Self::with_command_handler(base_url, identity, handle_command)
+    }
+
+    pub fn with_command_handler<F>(
+        base_url: &str,
+        identity: DeviceIdentity,
+        handler: F,
+    ) -> Result<Self, CoreError>
+    where
+        F: Fn(AgentCommand) -> CommandOutcome + Send + Sync + 'static,
+    {
         signed_connect_url(base_url, &identity, "0")?;
         let base_url = base_url.to_owned();
+        let handler: CommandHandler = Arc::new(handler);
         let (outgoing, incoming) = mpsc::unbounded_channel();
         std::thread::Builder::new()
             .name("argus-websocket".into())
@@ -106,7 +132,7 @@ impl WebSocketSink {
                         return;
                     }
                 };
-                runtime.block_on(run_worker(base_url, identity, incoming));
+                runtime.block_on(run_worker(base_url, identity, incoming, handler));
             })?;
         Ok(Self { outgoing })
     }
@@ -125,6 +151,7 @@ async fn run_worker(
     base_url: String,
     identity: DeviceIdentity,
     mut incoming: mpsc::UnboundedReceiver<String>,
+    handler: CommandHandler,
 ) {
     let mut backoff = Backoff::new();
     loop {
@@ -141,7 +168,7 @@ async fn run_worker(
         };
         match tokio_tungstenite::connect_async(url.as_str()).await {
             Ok((socket, _)) => {
-                if let Err(error) = run_connection(socket, &mut incoming).await {
+                if let Err(error) = run_connection(socket, &mut incoming, &handler).await {
                     tracing::warn!(%error, "agent WebSocket connection failed");
                 }
             }
@@ -161,6 +188,7 @@ async fn run_worker(
 async fn run_connection<S>(
     socket: tokio_tungstenite::WebSocketStream<S>,
     incoming: &mut mpsc::UnboundedReceiver<String>,
+    handler: &CommandHandler,
 ) -> Result<(), CoreError>
 where
     S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
@@ -180,13 +208,13 @@ where
             }
             inbound = reader.next() => {
                 match inbound {
-                    Some(Ok(Message::Text(frame))) => match handle_server_frame(&frame) {
+                    Some(Ok(Message::Text(frame))) => match handle_server_frame_with(&frame, handler) {
                         Ok(outcomes) => {
                             for outcome in outcomes {
                                 tracing::warn!(
                                     command = ?outcome.command,
                                     status = outcome.status,
-                                    "agent command was not executed"
+                                    "agent command outcome"
                                 );
                             }
                         }
@@ -275,6 +303,25 @@ mod tests {
         assert!(outcomes
             .iter()
             .all(|outcome| outcome.status == COMMAND_NOT_SUPPORTED));
+    }
+
+    #[test]
+    fn a_command_handler_can_route_only_screenshots() {
+        let handler: CommandHandler = Arc::new(|command| CommandOutcome {
+            command,
+            status: if command == AgentCommand::ScreenshotNow {
+                "queued"
+            } else {
+                COMMAND_NOT_SUPPORTED
+            },
+        });
+        let outcomes = handle_server_frame_with(
+            r#"{"type":"commands","commands":["lock","screenshot_now"]}"#,
+            &handler,
+        )
+        .unwrap();
+        assert_eq!(outcomes[0].status, COMMAND_NOT_SUPPORTED);
+        assert_eq!(outcomes[1].status, "queued");
     }
 
     #[test]

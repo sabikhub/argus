@@ -3,7 +3,7 @@
 use std::collections::{HashMap, HashSet};
 
 use anyhow::{anyhow, Context};
-use windows::core::PCWSTR;
+use windows::core::{Interface, PCWSTR};
 use windows::Win32::Foundation::{HANDLE, HMODULE, LPARAM, RECT};
 use windows::Win32::Graphics::Direct3D::D3D_DRIVER_TYPE_UNKNOWN;
 use windows::Win32::Graphics::Direct3D11::{
@@ -144,9 +144,7 @@ fn enumerate_monitors() -> anyhow::Result<Vec<Monitor>> {
             },
             ..Default::default()
         };
-        if !unsafe { GetMonitorInfoW(handle, (&mut info.monitorInfo as *mut _) as *mut _) }
-            .as_bool()
-        {
+        if !unsafe { GetMonitorInfoW(handle, &mut info.monitorInfo) }.as_bool() {
             continue;
         }
         let length = info

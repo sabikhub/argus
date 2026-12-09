@@ -5,6 +5,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
+use std::sync::{Arc, RwLock};
 use std::time::{Duration, Instant};
 
 use windows::core::{PCWSTR, PWSTR};
@@ -192,6 +193,7 @@ pub struct SessionSupervisor {
     watchdogs: HashMap<u32, Watchdog>,
     restart_at: HashMap<u32, Instant>,
     stopped: HashSet<u32>,
+    helper_sessions: Arc<RwLock<HashMap<u32, u32>>>,
 }
 
 impl SessionSupervisor {
@@ -202,6 +204,18 @@ impl SessionSupervisor {
             watchdogs: HashMap::new(),
             restart_at: HashMap::new(),
             stopped: HashSet::new(),
+            helper_sessions: Arc::new(RwLock::new(HashMap::new())),
+        }
+    }
+
+    pub fn authorizer(&self) -> impl Fn(u32, u32) -> bool + Send + Sync + 'static {
+        let helpers = self.helper_sessions.clone();
+        move |process_id, session_id| {
+            helpers
+                .read()
+                .unwrap_or_else(|error| error.into_inner())
+                .get(&process_id)
+                == Some(&session_id)
         }
     }
 
@@ -253,6 +267,10 @@ impl SessionSupervisor {
             .collect();
         for id in ended {
             if let Some(child) = self.children.remove(&id) {
+                self.helper_sessions
+                    .write()
+                    .unwrap_or_else(|error| error.into_inner())
+                    .remove(&child.process.process_id());
                 let _ = child.process.stop();
             }
             self.watchdogs.remove(&id);
@@ -274,6 +292,10 @@ impl SessionSupervisor {
             .collect();
         for id in exited {
             let child = self.children.remove(&id).expect("exited child exists");
+            self.helper_sessions
+                .write()
+                .unwrap_or_else(|error| error.into_inner())
+                .remove(&child.process.process_id());
             if child.started.elapsed() >= Duration::from_secs(60) {
                 if let Some(watchdog) = self.watchdogs.get_mut(&id) {
                     watchdog.note_healthy();
@@ -297,6 +319,10 @@ impl SessionSupervisor {
                         process_id = process.process_id(),
                         "helper started"
                     );
+                    self.helper_sessions
+                        .write()
+                        .unwrap_or_else(|error| error.into_inner())
+                        .insert(process.process_id(), id);
                     self.children.insert(
                         id,
                         Child {
@@ -332,6 +358,10 @@ impl SessionSupervisor {
     }
 
     pub fn stop_all(&mut self) {
+        self.helper_sessions
+            .write()
+            .unwrap_or_else(|error| error.into_inner())
+            .clear();
         for (_, child) in self.children.drain() {
             let _ = child.process.stop();
         }

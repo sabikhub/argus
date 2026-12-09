@@ -1,8 +1,8 @@
 # Argus — Development Handover
 
-**Date:** 2026-12-09
+**Date:** 2026-12-10
 **Repo:** `/Users/sttrinity/Desktop/Matteit/Nexity/hrm`
-**Branch:** `master` — HEAD `d6e8ea0`
+**Branch:** `master` — Plan 6b-1 implementation; use `git log -1 --oneline` for HEAD
 **Purpose:** state of the world for whoever continues this work (human or agent).
 
 ---
@@ -57,13 +57,15 @@ asked to "restore the original design" — explain the constraint instead.
 | Plan 4a/4b/4c — Web panel, all 8 screens | Complete, mobile-responsive |
 | Plan 5 — Agent core (`argus-core`) | Complete |
 | Plan 6a — Windows service (`argus-svc`) | Complete, compiled and enrolled live |
-| Plan 6b — **Capture** | **NOT STARTED** ← the main remaining work |
+| Plan 6b-1 — **Screenshots** | **Code complete; Windows build/live verification pending** |
+| Plan 6b-2 — Video, keystrokes, OCR | Not started |
 | Plan 7 — Realtime (WS, heartbeat, commands) | Complete, verified live |
 | Plan 8 — MSI, signing, go-live | Not started |
 
 **Test counts at HEAD**
 - Server: `1,100 passed` (pytest, in Docker)
-- Agent: `140 passed` (111 `argus-core` + 29 `argus-svc`)
+- Agent: `163 passed` (113 `argus-core` + 50 `argus-svc`)
+- The server suite was green at the 6b-1 baseline; no server files changed, so it was not rerun.
 
 **Verify yourself before changing anything:**
 
@@ -97,14 +99,16 @@ Verified on a borrowed Windows 11 x64 laptop (MSVC toolchain, Rust 1.100.0):
 - Session helper launch (needs LocalSystem — `--console` is a normal user)
 - SCM registration, `sc start` / `sc stop`
 - Service-mode DPAPI (console-enrolled identity is bound to the console user)
-- Anything in Plan 6b (there is no capture code yet)
+- **All new Plan 6b-1 Windows paths.** DXGI/GDI capture, UIA privacy context, the pipe endpoints, helper launch under LocalSystem, and end-to-end upload are written-only on macOS. They have not been compiled or exercised on Windows.
 
 ---
 
 ## 5. Known gaps and open issues
 
-**The dashboard has no data.** Capture is unstarted. Today an Este Medical admin can
-log in and see a PC online, but no timeline, screenshots, or recordings.
+**The dashboard has no verified capture data.** Plan 6b-1 code now exists but has not
+been built, deployed, or exercised on Windows. Screenshots must pass the checklist in
+§9 before the dashboard is expected to show real data; video and other 6b-2 capture
+remain unimplemented.
 
 **Deployment paths are hardcoded.** `docker-compose.dev.yml` runs `manage.py
 runserver`; daphne makes that serve ASGI, but production should use a real ASGI
@@ -142,10 +146,11 @@ before any further work — the spec names the client and describes monitoring s
 ```
 Employee PC (Windows)                                  VPS
 argus-svc (LocalSystem service)
-  ├─ enroll (HMAC over HTTP), config, queue, uploads
-  ├─ /ws/agent (heartbeat, commands)
+  ├─ enroll (HMAC over HTTP), config, durable queue, media uploads
+  ├─ /ws/agent (heartbeat; screenshot_now queues manual capture)
+  ├─ bounded local named pipe: durable intake, PID/session authorization
   └─ launches ses.exe per active session (WTSQueryUserToken)   ──> Django API (DRF)
-        └─ (Plan 6b: capture)                                    ├─ Channels (daphne)
+        └─ schedule → privacy → DXGI/GDI → WebP q70 → pipe       ├─ Channels (daphne)
                                                                  ├─ Celery / Redis
                                                                  ├─ SeaweedFS (S3)
                                                                  └─ PostgreSQL
@@ -156,9 +161,18 @@ Crates:
   (the safety gate enforces this). Currently: crypto, protocol, config, queue, clock,
   transport, client, activity, websocket, privacy, keystrokes, screenshot_schedule,
   input_count.
-- `agent/crates/argus-svc` — Windows service. Portable modules (`paths`, `identity`,
-  `watchdog`, `runner`, `control`, `http`, `config_store`) are unit-tested on macOS;
-  `windows/{service,sessions}.rs` compile only on Windows.
+- `agent/crates/argus-svc` — service and session helper. Portable modules (`paths`,
+  `identity`, `watchdog`, `runner`, `control`, `http`, `config_store`, `pipe_protocol`,
+  `capture_store`) are unit-tested on macOS. `windows/{service,sessions,pipe,helper,
+  capture,context,screenshot}.rs` compile only on Windows and remain written-only here.
+
+The approved 6b-1 protocol and implementation checklist are in
+`docs/superpowers/plans/2026-12-09-argus-06b1-screenshots.md`. Frames use a 16-byte
+versioned header, 256 KiB JSON and 5 MiB payload limits. The helper retains at most two
+screenshots and resends unacknowledged capture IDs. The service durably writes and
+enqueues before acknowledging, then uploads after an idempotent empty-batch session
+registration. No device key, uninstall hash, app name, title, URL, privacy reason, or
+unblanked pixels cross the pipe.
 
 ---
 
@@ -175,33 +189,43 @@ Do **not** rebuild these — they are tested and waiting for a capture caller:
 | `argus_core::activity` | `ActivityTracker` — 900 s splitting, flush on change. **8 tests** |
 | `argus_core::queue` | Durable FIFO; events never dropped; media capped 2 GB, oldest video then screenshot |
 
-Plan 6b's remaining work is genuinely the Win32 plumbing that *feeds* these.
+Plan 6b-1 reuses the schedule, privacy matcher, and queue. Plan 6b-2 should reuse the remaining trackers rather than rebuilding them.
 
 ---
 
-## 9. Next task — Plan 6b (capture)
+## 9. Next task — verify 6b-1 on Windows, then 6b-2
 
-Per `docs/superpowers/plans/2026-11-24-argus-01-server-foundation.md`, Plan 6 is
-"agent capture": foreground window, URL via UIA, idle, input hooks, keystrokes,
-DXGI screenshots, H.264 video, Windows OCR, privacy blanking.
+**6b-1 is not verified until every applicable item below passes.** Run the MSVC build
+and tests on Windows, then install as LocalSystem against staging:
 
-**Recommended split — write and execute as two slices:**
+```powershell
+cargo fmt --all --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
+./scripts/safety-gate.sh
+```
 
-- **6b-1 — Screenshots.** DXGI Desktop Duplication (GDI `BitBlt` fallback), WebP q70,
-  all monitors, wired to `screenshot_schedule` and `privacy`. Upload via the existing
-  `/api/agent/upload-url` → PUT → `/upload-done` flow. *Smallest slice that makes the
-  dashboard show real data — do this first.*
-- **6b-2 — Video, keystrokes, OCR.** Media Foundation H.264 (1 fps, 1280 w, 5-min
-  segments), `WH_KEYBOARD_LL` + `ToUnicodeEx` feeding `KeystrokeAggregator`,
-  `Windows.Media.Ocr`.
+- Compile `svc.exe` and `ses.exe` with zero warnings; fix Windows-only API errors before
+  interpreting runtime results. macOS gates do not compile these modules.
+- Confirm helper launch in a real interactive session. An unrelated process and a remote
+  client cannot connect; an administrator can still stop/disable/delete the service.
+- Capture initial, interval, alert, and `screenshot_now` manual images. Two monitors
+  produce two dashboard rows with the same timestamp and distinct monitor indices.
+- Verify DXGI on a supported desktop, force its failure to exercise GDI, and test
+  monitor changes/access loss. Images must decode as WebP with correct dimensions and
+  orientation. The encoder call is quality 70; WebP does not preserve that setting as
+  reliable image metadata. No OS capture indicator may be suppressed.
+- Verify private apps and URLs gray the foreground region. Browser URL failure and
+  uncertain rectangles fail closed. Pipe metadata contains no app/title/URL.
+- Lock/unlock creates no lock-screen image and no catch-up burst.
+- Test offline retention and restart windows around pipe acknowledgement and
+  upload-done. Reconnection must not duplicate media. Exercise desktop/mobile gallery
+  thumbnails and audited full-size views, and measure CPU/memory with multiple monitors.
 
-Requirements that apply to both:
-- The helper (`ses.exe`) does capture and ships data to the service over the named
-  pipe (`paths::pipe_name()`). The pipe protocol is **not yet implemented** — design it.
-- **Leave any OS capture indicator in place.** Do not call `SetWindowDisplayAffinity`.
-- Must build clean on Windows with `cargo clippy -D warnings`.
-- New Windows-only code cannot be verified on the macOS host; plan for verification on
-  Windows hardware.
+After this verification, **6b-2** remains: Media Foundation H.264 (1 fps, 1280 w,
+5-minute segments), `WH_KEYBOARD_LL` + `ToUnicodeEx` feeding `KeystrokeAggregator`, and
+`Windows.Media.Ocr`. Keep capture in `ses.exe`, use the existing pipe/upload path, leave
+OS capture indicators untouched, and never call `SetWindowDisplayAffinity`.
 
 ---
 

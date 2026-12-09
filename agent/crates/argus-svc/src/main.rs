@@ -154,11 +154,40 @@ fn run_loop(stop: StopSignal) -> anyhow::Result<()> {
         }
         config_store::save(&config_path, runner.config())?;
     }
-    runner.connect_websocket(&base_url)?;
-
     #[cfg(windows)]
-    let mut helpers =
-        argus_svc::windows::sessions::SessionSupervisor::new(&install_dir.join("ses.exe"));
+    let (mut helpers, mut pipe_server, pipe_hub) = {
+        use argus_core::protocol::AgentCommand;
+        use argus_core::websocket::{handle_command, CommandOutcome};
+        use argus_svc::pipe_protocol::{CaptureRequest, RequestTrigger};
+        use argus_svc::windows::pipe::PipeServer;
+        use argus_svc::windows::sessions::SessionSupervisor;
+
+        let helpers = SessionSupervisor::new(&install_dir.join("ses.exe"));
+        let pipe = PipeServer::start(
+            runner.config(),
+            runner.capture_store(),
+            stop.clone(),
+            std::sync::Arc::new(helpers.authorizer()),
+        )?;
+        let hub = pipe.hub();
+        let command_hub = hub.clone();
+        runner.connect_websocket_with_commands(&base_url, move |command| {
+            if command == AgentCommand::ScreenshotNow {
+                command_hub.request_capture(CaptureRequest {
+                    trigger: RequestTrigger::Manual,
+                });
+                CommandOutcome {
+                    command,
+                    status: "queued",
+                }
+            } else {
+                handle_command(command)
+            }
+        })?;
+        (helpers, pipe, hub)
+    };
+    #[cfg(not(windows))]
+    runner.connect_websocket(&base_url)?;
 
     let mut next_refresh = Instant::now() + CONFIG_REFRESH_INTERVAL;
     let mut next_drain = Instant::now();
@@ -166,8 +195,14 @@ fn run_loop(stop: StopSignal) -> anyhow::Result<()> {
     while !stop.is_stopped() {
         let now = Instant::now();
         if now >= next_refresh {
-            if let Err(error) = runner.refresh_config() {
-                tracing::warn!(%error, "config refresh failed; keeping last known-good config");
+            match runner.refresh_config() {
+                Ok(()) => {
+                    #[cfg(windows)]
+                    pipe_hub.update_config(runner.config());
+                }
+                Err(error) => {
+                    tracing::warn!(%error, "config refresh failed; keeping last known-good config");
+                }
             }
             next_refresh = Instant::now() + CONFIG_REFRESH_INTERVAL;
         }
@@ -175,6 +210,10 @@ fn run_loop(stop: StopSignal) -> anyhow::Result<()> {
             match runner.drain() {
                 Ok(sent) => tracing::debug!(sent, "event queue drain complete"),
                 Err(error) => tracing::warn!(%error, "event queue drain failed"),
+            }
+            match runner.drain_media() {
+                Ok(sent) => tracing::debug!(sent, "media queue drain complete"),
+                Err(error) => tracing::warn!(%error, "media queue drain failed"),
             }
             let interval = runner.config().upload.batch_interval_s.max(1);
             next_drain = Instant::now() + Duration::from_secs(u64::from(interval));
@@ -189,6 +228,16 @@ fn run_loop(stop: StopSignal) -> anyhow::Result<()> {
                 let mut health = serde_json::Map::new();
                 health.insert("active_helpers".into(), helpers.active_count().into());
                 health.insert("helper_restarts".into(), helpers.restart_count().into());
+                pipe_hub.ping();
+                let capture = pipe_hub.health();
+                health.insert(
+                    "connected_capture_pipes".into(),
+                    pipe_hub.connected_helpers().into(),
+                );
+                health.insert("pipe_dropped".into(), capture.pipe_dropped.into());
+                health.insert("capture_failures".into(), capture.capture_failures.into());
+                health.insert("dxgi_fallbacks".into(), capture.dxgi_fallbacks.into());
+                health.insert("privacy_blanked".into(), capture.privacy_blanked.into());
                 tracing::info!(
                     helpers = helpers.active_count(),
                     restarts = helpers.restart_count(),
@@ -216,7 +265,10 @@ fn run_loop(stop: StopSignal) -> anyhow::Result<()> {
     }
 
     #[cfg(windows)]
-    helpers.stop_all();
+    {
+        pipe_server.shutdown();
+        helpers.stop_all();
+    }
     if let Err(error) = runner.graceful_shutdown("service stop") {
         tracing::warn!(%error, "graceful shutdown could not be queued");
     }

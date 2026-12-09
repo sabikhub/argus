@@ -41,7 +41,7 @@ const PIPE_BUFFER_BYTES: u32 = 64 * 1024;
 const CONTROL_QUEUE: usize = 16;
 const PIPE_SDDL: &str = "O:SYG:SYD:(A;;GA;;;SY)(A;;GA;;;BA)(A;;GA;;;IU)";
 
-type Authorizer = Arc<dyn Fn(u32, u32) -> bool + Send + Sync + 'static>;
+pub type Authorizer = Arc<dyn Fn(u32, u32) -> bool + Send + Sync + 'static>;
 
 #[derive(Clone)]
 struct ClientEntry {
@@ -53,6 +53,7 @@ struct HubInner {
     config: Mutex<CaptureConfig>,
     clients: Mutex<HashMap<Uuid, ClientEntry>>,
     health: Mutex<HashMap<Uuid, CaptureHealth>>,
+    retired_health: Mutex<CaptureHealth>,
 }
 
 #[derive(Clone)]
@@ -67,6 +68,7 @@ impl PipeHub {
                 config: Mutex::new(config),
                 clients: Mutex::new(HashMap::new()),
                 health: Mutex::new(HashMap::new()),
+                retired_health: Mutex::new(CaptureHealth::default()),
             }),
         }
     }
@@ -94,16 +96,11 @@ impl PipeHub {
     }
 
     pub fn health(&self) -> CaptureHealth {
+        let retired = lock(&self.inner.retired_health).clone();
         lock(&self.inner.health)
             .values()
-            .fold(CaptureHealth::default(), |mut total, health| {
-                total.pipe_dropped = total.pipe_dropped.saturating_add(health.pipe_dropped);
-                total.capture_failures = total
-                    .capture_failures
-                    .saturating_add(health.capture_failures);
-                total.dxgi_fallbacks = total.dxgi_fallbacks.saturating_add(health.dxgi_fallbacks);
-                total.privacy_blanked =
-                    total.privacy_blanked.saturating_add(health.privacy_blanked);
+            .fold(retired, |mut total, health| {
+                accumulate(&mut total, health);
                 total
             })
     }
@@ -125,11 +122,17 @@ impl PipeHub {
 
     fn detach(&self, client_session_id: Uuid, connection_id: u64) {
         let mut clients = lock(&self.inner.clients);
-        if clients
+        let detached = clients
             .get(&client_session_id)
-            .is_some_and(|client| client.connection_id == connection_id)
-        {
+            .is_some_and(|client| client.connection_id == connection_id);
+        if detached {
             clients.remove(&client_session_id);
+        }
+        drop(clients);
+        if detached {
+            if let Some(health) = lock(&self.inner.health).remove(&client_session_id) {
+                accumulate(&mut lock(&self.inner.retired_health), &health);
+            }
         }
     }
 
@@ -145,6 +148,15 @@ impl PipeHub {
             )
         });
     }
+}
+
+fn accumulate(total: &mut CaptureHealth, health: &CaptureHealth) {
+    total.pipe_dropped = total.pipe_dropped.saturating_add(health.pipe_dropped);
+    total.capture_failures = total
+        .capture_failures
+        .saturating_add(health.capture_failures);
+    total.dxgi_fallbacks = total.dxgi_fallbacks.saturating_add(health.dxgi_fallbacks);
+    total.privacy_blanked = total.privacy_blanked.saturating_add(health.privacy_blanked);
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {

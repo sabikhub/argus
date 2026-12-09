@@ -111,9 +111,9 @@ fn deep_merge(base: &mut serde_json::Value, override_val: &serde_json::Value) {
     }
 }
 
-/// Device identity persisted locally after enrollment. On Windows this file will
-/// be DPAPI-encrypted (machine scope) by the service (Plan 6); the core reads and
-/// writes it as plaintext JSON through this seam.
+/// Device identity persisted locally after enrollment. On Windows the service
+/// DPAPI-encrypts this file to its LocalSystem account; the core reads and writes
+/// plaintext JSON through this seam.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
 pub struct DeviceIdentity {
     pub device_id: String,
@@ -134,8 +134,8 @@ impl DeviceIdentity {
     /// `path`, then fsync the directory so the identity survives power loss.
     ///
     /// The identity holds the device key, so on Unix the file (and its temp) is
-    /// created `0600` — owner read/write only. Windows ACL/DPAPI (machine-scope
-    /// encryption of this file) is Plan 6; see the module docs.
+    /// created `0600` — owner read/write only. The Windows service seals its
+    /// identity with service-account DPAPI; see the service identity module.
     pub fn save(&self, path: &Path) -> Result<(), CoreError> {
         crate::durable::write_durable(path, &serde_json::to_vec_pretty(self)?, Some(0o600))
     }

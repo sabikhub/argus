@@ -72,12 +72,28 @@ impl<T: HttpTransport, C: Clock, S: Sleeper> Runner<T, C, S> {
     }
 
     pub fn connect_websocket(&mut self, base_url: &str) -> Result<(), CoreError> {
+        self.connect_websocket_with_commands(base_url, argus_core::websocket::handle_command)
+    }
+
+    pub fn connect_websocket_with_commands<F>(
+        &mut self,
+        base_url: &str,
+        handler: F,
+    ) -> Result<(), CoreError>
+    where
+        F: Fn(argus_core::protocol::AgentCommand) -> argus_core::websocket::CommandOutcome
+            + Send
+            + Sync
+            + 'static,
+    {
         let identity = self
             .client
             .identity()
             .ok_or(CoreError::NotEnrolled)?
             .clone();
-        self.message_sink = Some(Box::new(WebSocketSink::new(base_url, identity)?));
+        self.message_sink = Some(Box::new(WebSocketSink::with_command_handler(
+            base_url, identity, handler,
+        )?));
         Ok(())
     }
 
