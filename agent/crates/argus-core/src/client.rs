@@ -195,6 +195,40 @@ impl<T: HttpTransport, C: Clock, S: Sleeper> Client<T, C, S> {
         Ok(serde_json::from_slice(&bytes)?)
     }
 
+    /// Upload bytes to the storage URL issued by `request_upload_url`. The
+    /// presigned URL is the credential, so device-auth headers must not be added.
+    pub fn put_presigned(
+        &self,
+        upload: &UploadUrlResponse,
+        body: Vec<u8>,
+    ) -> Result<(), CoreError> {
+        if upload.method.as_deref() != Some("PUT") {
+            return Err(CoreError::Other(
+                "upload-url response did not request PUT".into(),
+            ));
+        }
+        let url = upload
+            .url
+            .clone()
+            .ok_or_else(|| CoreError::Other("upload-url response has no URL".into()))?;
+        let headers: Vec<(String, String)> = upload
+            .headers
+            .clone()
+            .unwrap_or_default()
+            .into_iter()
+            .collect();
+        self.with_retries(|| {
+            let request = HttpRequest {
+                method: "PUT".into(),
+                url: url.clone(),
+                headers: headers.clone(),
+                body: body.clone(),
+            };
+            Self::classify(self.transport.send(&request)?)
+        })?;
+        Ok(())
+    }
+
     pub fn complete_upload(
         &self,
         req: &UploadDoneRequest,
@@ -578,6 +612,41 @@ mod tests {
             .unwrap();
         assert_eq!(done.id, 42);
         assert!(done.created);
+    }
+
+    #[test]
+    fn presigned_put_uses_storage_headers_without_device_auth_and_retries() {
+        let client = enrolled_client(vec![
+            FakeTransport::ok(503, "unavailable"),
+            FakeTransport::ok(200, ""),
+        ]);
+        let upload = UploadUrlResponse {
+            already_uploaded: false,
+            url: Some("https://s3.example/presigned".into()),
+            method: Some("PUT".into()),
+            headers: Some(std::collections::HashMap::from([
+                ("Content-Type".into(), "image/webp".into()),
+                ("Content-Length".into(), "4".into()),
+            ])),
+            upload_token: Some("token".into()),
+        };
+
+        client.put_presigned(&upload, b"webp".to_vec()).unwrap();
+
+        let seen = client.transport.seen.borrow();
+        assert_eq!(seen.len(), 2);
+        for request in seen.iter() {
+            assert_eq!(request.method, "PUT");
+            assert_eq!(request.url, "https://s3.example/presigned");
+            assert_eq!(request.body, b"webp");
+            assert!(request
+                .headers
+                .iter()
+                .all(|(name, _)| name != "Authorization" && name != "X-Timestamp"));
+            assert!(request
+                .headers
+                .contains(&("Content-Type".into(), "image/webp".into())));
+        }
     }
 
     #[test]

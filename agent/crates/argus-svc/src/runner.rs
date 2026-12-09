@@ -8,15 +8,18 @@ use argus_core::client::Client;
 use argus_core::clock::{Clock, Sleeper};
 use argus_core::config::AgentConfig;
 use argus_core::error::CoreError;
-use argus_core::protocol::{EnrollRequest, EventBatch, MAX_EVENTS_PER_BATCH};
-use argus_core::queue::Queue;
+use argus_core::protocol::{
+    EnrollRequest, EventBatch, UploadDoneRequest, UploadUrlRequest, MAX_EVENTS_PER_BATCH,
+};
 use argus_core::transport::{HttpTransport, MessageSink};
+
+use crate::capture_store::CaptureStore;
 use argus_core::websocket::WebSocketSink;
 use serde_json::{Map, Value};
 
 pub struct Runner<T: HttpTransport, C: Clock, S: Sleeper> {
     client: Client<T, C, S>,
-    queue: Queue,
+    capture: CaptureStore,
     config: AgentConfig,
     config_path: PathBuf,
     message_sink: Option<Box<dyn MessageSink>>,
@@ -25,13 +28,13 @@ pub struct Runner<T: HttpTransport, C: Clock, S: Sleeper> {
 impl<T: HttpTransport, C: Clock, S: Sleeper> Runner<T, C, S> {
     pub fn new(
         client: Client<T, C, S>,
-        queue: Queue,
+        capture: CaptureStore,
         config: AgentConfig,
         config_path: PathBuf,
     ) -> Self {
         Runner {
             client,
-            queue,
+            capture,
             config,
             config_path,
             message_sink: None,
@@ -40,6 +43,10 @@ impl<T: HttpTransport, C: Clock, S: Sleeper> Runner<T, C, S> {
 
     pub fn config(&self) -> &AgentConfig {
         &self.config
+    }
+
+    pub fn capture_store(&self) -> CaptureStore {
+        self.capture.clone()
     }
 
     /// Enroll only if no identity is present. Returns whether it enrolled.
@@ -95,7 +102,7 @@ impl<T: HttpTransport, C: Clock, S: Sleeper> Runner<T, C, S> {
     /// Group pending events by session in FIFO order and send bounded batches.
     /// A permanent 4xx quarantines the head event rather than wedging the queue.
     pub fn drain(&mut self) -> Result<usize, CoreError> {
-        let pending = self.queue.events()?;
+        let pending = self.capture.events()?;
         let mut sent = 0usize;
         let mut group_start = 0usize;
 
@@ -127,14 +134,14 @@ impl<T: HttpTransport, C: Clock, S: Sleeper> Runner<T, C, S> {
                 match self.client.send_events(&batch) {
                     Ok(()) => {
                         for seq in seqs {
-                            self.queue.ack_event(seq)?;
+                            self.capture.ack_event(seq)?;
                         }
                         sent += chunk_end - offset;
                         offset = chunk_end;
                     }
                     Err(CoreError::Server { .. }) => {
                         // Quarantine renames the record; acknowledging it would be wrong.
-                        self.queue.quarantine_event(seqs[0])?;
+                        self.capture.quarantine_event(seqs[0])?;
                         offset += 1;
                     }
                     Err(e) => return Err(e),
@@ -143,6 +150,57 @@ impl<T: HttpTransport, C: Clock, S: Sleeper> Runner<T, C, S> {
             group_start = group_end;
         }
         Ok(sent)
+    }
+
+    /// Upload captured media in FIFO order. Session registration is idempotent,
+    /// and queue acknowledgement is withheld until storage and metadata both commit.
+    pub fn drain_media(&mut self) -> Result<usize, CoreError> {
+        let pending = self.capture.media_pending()?;
+        let mut uploaded = 0usize;
+        for (seq, media) in pending {
+            let record = self
+                .capture
+                .session(media.client_session_id)?
+                .ok_or_else(|| CoreError::Other("media has no persisted session".into()))?;
+            if !record.registered {
+                self.client.send_events(&EventBatch {
+                    session: record.session,
+                    events: Vec::new(),
+                    health: None,
+                })?;
+                self.capture
+                    .mark_session_registered(media.client_session_id)?;
+            }
+
+            let upload = self.client.request_upload_url(&UploadUrlRequest {
+                kind: media.kind,
+                client_session_id: media.client_session_id,
+                start: media.start,
+                end: media.end,
+                monitor: media.monitor,
+                size: media.size,
+                sha256: media.sha256.clone(),
+                trigger: media.trigger,
+            })?;
+            if !upload.already_uploaded {
+                let body = std::fs::read(&media.file_path)?;
+                if body.len() as u64 != media.size {
+                    return Err(CoreError::Other(format!(
+                        "media size changed on disk: {}",
+                        media.file_path.display()
+                    )));
+                }
+                self.client.put_presigned(&upload, body)?;
+                let upload_token = upload.upload_token.ok_or_else(|| {
+                    CoreError::Other("upload-url response has no upload token".into())
+                })?;
+                self.client
+                    .complete_upload(&UploadDoneRequest { upload_token })?;
+            }
+            self.capture.ack_media(seq)?;
+            uploaded += 1;
+        }
+        Ok(uploaded)
     }
 
     /// Pull fresh config and persist it beside the identity.
@@ -168,7 +226,7 @@ mod tests {
     use argus_core::protocol::{
         ActivityEvent, AgentMessage, EnrollResponse, Event, EventBatch, SessionInfo,
     };
-    use argus_core::queue::{Queue, QueuedEvent, DEFAULT_CAP_BYTES};
+    use argus_core::queue::{QueuedEvent, DEFAULT_CAP_BYTES};
     use argus_core::transport::{HttpRequest, HttpResponse};
     use chrono::{DateTime, TimeZone, Utc};
     use tempfile::TempDir;
@@ -285,10 +343,10 @@ mod tests {
             client.set_identity(identity());
         }
         let identity_path = root.join("identity.bin");
-        let queue = Queue::open(&root.join("queue"), DEFAULT_CAP_BYTES).unwrap();
+        let capture = CaptureStore::open(&root.join("queue"), DEFAULT_CAP_BYTES).unwrap();
         let runner = Runner::new(
             client,
-            queue,
+            capture,
             AgentConfig::default(),
             root.join("config.json"),
         );
@@ -356,6 +414,44 @@ mod tests {
             .collect()
     }
 
+    fn queue_screenshot(fixture: &Fixture, capture_id: u128, session_id: u128) -> PathBuf {
+        use sha2::{Digest, Sha256};
+
+        use crate::pipe_protocol::{CaptureBackend, ScreenshotMetadata};
+
+        fixture
+            .runner
+            .capture
+            .register_session(&session(session_id))
+            .unwrap();
+        let payload = b"RIFF\x04\x00\x00\x00WEBP".to_vec();
+        let metadata = ScreenshotMetadata {
+            capture_id: Uuid::from_u128(capture_id),
+            client_session_id: Uuid::from_u128(session_id),
+            taken_at: Utc.timestamp_opt(1_764_000_100, 0).unwrap(),
+            monitor: 0,
+            trigger: argus_core::protocol::UploadTrigger::Interval,
+            width: 1920,
+            height: 1080,
+            backend: CaptureBackend::Dxgi,
+            size: payload.len() as u64,
+            sha256: format!("{:x}", Sha256::digest(&payload)),
+        };
+        fixture
+            .runner
+            .capture
+            .ingest_screenshot(&metadata, &payload)
+            .unwrap();
+        fixture.runner.capture.media_pending().unwrap()[0]
+            .1
+            .file_path
+            .clone()
+    }
+
+    fn upload_url_response() -> String {
+        r#"{"already_uploaded":false,"url":"https://s3.example/put","method":"PUT","headers":{"Content-Type":"image/webp","Content-Length":"12"},"upload_token":"token"}"#.into()
+    }
+
     #[test]
     fn enrolls_when_no_identity_then_persists() {
         let body = enroll_response();
@@ -393,14 +489,14 @@ mod tests {
             true,
         );
         for id in 1..=3 {
-            f.runner.queue.push_event(&event(10, id)).unwrap();
+            f.runner.capture.push_event(&event(10, id)).unwrap();
         }
         for id in 4..=5 {
-            f.runner.queue.push_event(&event(20, id)).unwrap();
+            f.runner.capture.push_event(&event(20, id)).unwrap();
         }
 
         assert_eq!(f.runner.drain().unwrap(), 5);
-        assert!(f.runner.queue.events().unwrap().is_empty());
+        assert!(f.runner.capture.events().unwrap().is_empty());
         let batches = batches(&f.transport);
         assert_eq!(batches.len(), 2);
         assert_eq!(batches[0].events.len(), 3);
@@ -418,12 +514,12 @@ mod tests {
             ],
             true,
         );
-        f.runner.queue.push_event(&event(10, 1)).unwrap();
-        f.runner.queue.push_event(&event(20, 2)).unwrap();
-        f.runner.queue.push_event(&event(20, 3)).unwrap();
+        f.runner.capture.push_event(&event(10, 1)).unwrap();
+        f.runner.capture.push_event(&event(20, 2)).unwrap();
+        f.runner.capture.push_event(&event(20, 3)).unwrap();
 
         assert_eq!(f.runner.drain().unwrap(), 2);
-        assert!(f.runner.queue.events().unwrap().is_empty());
+        assert!(f.runner.capture.events().unwrap().is_empty());
         let rejected = std::fs::read_dir(f.root.join("queue/rejected"))
             .unwrap()
             .collect::<Result<Vec<_>, _>>()
@@ -457,6 +553,108 @@ mod tests {
         let persisted: AgentConfig =
             serde_json::from_slice(&std::fs::read(f.root.join("config.json")).unwrap()).unwrap();
         assert_eq!(persisted, config);
+    }
+
+    #[test]
+    fn media_upload_registers_session_puts_bytes_and_acks_only_after_done() {
+        let mut f = fixture(
+            vec![
+                FakeTransport::ok(200, "{}"),
+                FakeTransport::ok(200, &upload_url_response()),
+                FakeTransport::ok(200, ""),
+                FakeTransport::ok(201, r#"{"id":42,"created":true}"#),
+            ],
+            true,
+        );
+        let file = queue_screenshot(&f, 100, 10);
+
+        assert_eq!(f.runner.drain_media().unwrap(), 1);
+        assert!(f.runner.capture.media_pending().unwrap().is_empty());
+        assert!(!file.exists());
+        assert!(
+            f.runner
+                .capture
+                .session(Uuid::from_u128(10))
+                .unwrap()
+                .unwrap()
+                .registered
+        );
+
+        let seen = f.transport.0.seen.borrow();
+        assert_eq!(seen.len(), 4);
+        assert!(seen[0].url.ends_with("/api/agent/events"));
+        let registration: EventBatch = serde_json::from_slice(&seen[0].body).unwrap();
+        assert!(registration.events.is_empty());
+        assert!(seen[1].url.ends_with("/api/agent/upload-url"));
+        assert_eq!(seen[2].method, "PUT");
+        assert_eq!(seen[2].url, "https://s3.example/put");
+        assert!(seen[3].url.ends_with("/api/agent/upload-done"));
+    }
+
+    #[test]
+    fn already_uploaded_media_is_acked_without_another_put() {
+        let mut f = fixture(
+            vec![
+                FakeTransport::ok(200, "{}"),
+                FakeTransport::ok(200, r#"{"already_uploaded":true}"#),
+            ],
+            true,
+        );
+        let file = queue_screenshot(&f, 100, 10);
+
+        assert_eq!(f.runner.drain_media().unwrap(), 1);
+        assert_eq!(f.transport.0.seen.borrow().len(), 2);
+        assert!(f.runner.capture.media_pending().unwrap().is_empty());
+        assert!(!file.exists());
+    }
+
+    #[test]
+    fn upload_done_failure_retains_media_and_file() {
+        let mut f = fixture(
+            vec![
+                FakeTransport::ok(200, "{}"),
+                FakeTransport::ok(200, &upload_url_response()),
+                FakeTransport::ok(200, ""),
+                FakeTransport::ok(400, r#"{"detail":"bad token"}"#),
+            ],
+            true,
+        );
+        let file = queue_screenshot(&f, 100, 10);
+
+        assert!(f.runner.drain_media().is_err());
+        assert_eq!(f.runner.capture.media_pending().unwrap().len(), 1);
+        assert!(file.exists());
+    }
+
+    #[test]
+    fn upload_url_failure_retains_media_and_registration_state() {
+        let mut f = fixture(
+            vec![
+                FakeTransport::ok(200, "{}"),
+                FakeTransport::ok(400, r#"{"detail":"bad upload"}"#),
+            ],
+            true,
+        );
+        let file = queue_screenshot(&f, 100, 10);
+
+        assert!(f.runner.drain_media().is_err());
+        assert_eq!(f.runner.capture.media_pending().unwrap().len(), 1);
+        assert!(file.exists());
+        assert!(
+            f.runner
+                .capture
+                .session(Uuid::from_u128(10))
+                .unwrap()
+                .unwrap()
+                .registered
+        );
+    }
+
+    #[test]
+    fn empty_media_queue_does_no_http_work() {
+        let mut f = fixture(vec![], true);
+        assert_eq!(f.runner.drain_media().unwrap(), 0);
+        assert!(f.transport.0.seen.borrow().is_empty());
     }
 
     #[test]

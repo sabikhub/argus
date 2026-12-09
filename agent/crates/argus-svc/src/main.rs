@@ -10,7 +10,7 @@ use anyhow::bail;
 use argus_core::client::Client;
 use argus_core::clock::SystemClock;
 use argus_core::protocol::EnrollRequest;
-use argus_core::queue::{Queue, DEFAULT_CAP_BYTES};
+use argus_core::queue::DEFAULT_CAP_BYTES;
 use argus_svc::control::StopSignal;
 use argus_svc::http::{ServiceSleeper, ServiceTransport};
 use argus_svc::{config_store, identity, paths};
@@ -132,8 +132,11 @@ fn run_loop(stop: StopSignal) -> anyhow::Result<()> {
     if let Some(existing) = existing {
         client.set_identity(existing);
     }
-    let queue = Queue::open(&install_dir.join("queue"), DEFAULT_CAP_BYTES)?;
-    let mut runner = argus_svc::runner::Runner::new(client, queue, config, config_path.clone());
+    let capture = argus_svc::capture_store::CaptureStore::open(
+        &install_dir.join("queue"),
+        DEFAULT_CAP_BYTES,
+    )?;
+    let mut runner = argus_svc::runner::Runner::new(client, capture, config, config_path.clone());
 
     if needs_enrollment {
         let request = EnrollRequest {
