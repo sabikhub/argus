@@ -268,7 +268,7 @@ fn validate_error(error: &ErrorMessage) -> Result<(), PipeError> {
     Ok(())
 }
 
-fn validate_screenshot(metadata: &ScreenshotMetadata, payload: &[u8]) -> Result<(), PipeError> {
+pub fn validate_screenshot(metadata: &ScreenshotMetadata, payload: &[u8]) -> Result<(), PipeError> {
     if payload.is_empty() || payload.len() > MAX_PAYLOAD_BYTES {
         return Err(invalid("screenshot payload is empty or too large"));
     }

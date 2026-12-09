@@ -6,22 +6,18 @@ fn main() -> anyhow::Result<()> {
         .with_ansi(false)
         .init();
 
+    unsafe {
+        windows::Win32::UI::HiDpi::SetProcessDpiAwarenessContext(
+            windows::Win32::UI::HiDpi::DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
+        )?;
+    }
+    let _com = argus_svc::windows::context::ComApartment::initialize()?;
     let hello = argus_svc::windows::helper::current_hello()?;
+    let client_session_id = hello.session.client_session_id;
     let stop = argus_svc::control::StopSignal::default();
     let client = argus_svc::windows::helper::HelperClient::start(hello, stop.clone())?;
     tracing::info!("Argus session helper started");
-    while !stop.is_stopped() {
-        match client.next_control(std::time::Duration::from_secs(1)) {
-            Some(argus_svc::windows::helper::HelperControl::Config(_)) => {
-                // Task 5 installs the schedule and privacy filter from this config.
-            }
-            Some(argus_svc::windows::helper::HelperControl::Capture(_)) => {
-                // Task 5 routes this request through the existing schedule.
-            }
-            None => {}
-        }
-    }
-    Ok(())
+    argus_svc::windows::screenshot::run(client, client_session_id, stop)
 }
 
 #[cfg(not(windows))]

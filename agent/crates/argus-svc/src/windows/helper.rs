@@ -84,6 +84,10 @@ impl HelperClient {
     }
 
     pub fn submit_screenshot(&self, metadata: ScreenshotMetadata, payload: Vec<u8>) -> bool {
+        if pipe_protocol::validate_screenshot(&metadata, &payload).is_err() {
+            self.note_capture_failure();
+            return false;
+        }
         let (queue, wake) = &*self.pending;
         let mut queue = lock(queue);
         if queue.len() >= MAX_PENDING_CAPTURES {
