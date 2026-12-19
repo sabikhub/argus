@@ -19,7 +19,7 @@ use windows::Win32::Security::{
     GetTokenInformation, LookupAccountSidW, TokenUser, TOKEN_QUERY, TOKEN_USER,
 };
 use windows::Win32::Storage::FileSystem::{
-    CreateFileW, FILE_FLAGS_AND_ATTRIBUTES, FILE_SHARE_MODE, OPEN_EXISTING,
+    CreateFileW, FILE_FLAG_OVERLAPPED, FILE_SHARE_MODE, OPEN_EXISTING,
 };
 use windows::Win32::System::Pipes::{
     SetNamedPipeHandleState, WaitNamedPipeW, PIPE_READMODE_BYTE, PIPE_WAIT,
@@ -28,6 +28,7 @@ use windows::Win32::System::RemoteDesktop::ProcessIdToSessionId;
 use windows::Win32::System::Threading::{GetCurrentProcess, GetCurrentProcessId, OpenProcessToken};
 use windows::Win32::System::IO::CancelIoEx;
 
+use super::pipe_io::PipeStream;
 use crate::control::StopSignal;
 use crate::paths;
 use crate::pipe_protocol::{
@@ -151,7 +152,7 @@ impl Drop for HelperClient {
 }
 
 struct Connection {
-    writer: File,
+    writer: PipeStream,
     reader: JoinHandle<()>,
     events: mpsc::Receiver<ReaderEvent>,
 }
@@ -307,7 +308,7 @@ fn close_connection(connection: Connection) {
 }
 
 fn connect(hello: &Hello) -> anyhow::Result<Connection> {
-    let mut file = connect_file()?;
+    let mut file = PipeStream::new(connect_file()?);
     pipe_protocol::write_message(&mut file, &Message::Hello(hello.clone()))?;
     let mut reader = file.try_clone()?;
     let (sender, receiver) = mpsc::channel();
@@ -346,7 +347,7 @@ fn connect_file() -> anyhow::Result<File> {
             FILE_SHARE_MODE(0),
             None,
             OPEN_EXISTING,
-            FILE_FLAGS_AND_ATTRIBUTES(0),
+            FILE_FLAG_OVERLAPPED,
             HANDLE::default(),
         )
     };
@@ -363,7 +364,7 @@ fn connect_file() -> anyhow::Result<File> {
                     FILE_SHARE_MODE(0),
                     None,
                     OPEN_EXISTING,
-                    FILE_FLAGS_AND_ATTRIBUTES(0),
+                    FILE_FLAG_OVERLAPPED,
                     HANDLE::default(),
                 )?
             }

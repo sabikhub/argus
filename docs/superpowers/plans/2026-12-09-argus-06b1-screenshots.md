@@ -19,7 +19,7 @@ Produce one WebP quality-70 image per connected monitor on the existing screensh
 
 ### 2.1 Transport and identity
 
-The fixed name remains `paths::pipe_name()`. The service creates byte-mode, duplex pipe instances and rejects remote clients. An allow-only ACL grants LocalSystem and Administrators full access and the local INTERACTIVE group the access needed to connect. There are no deny ACEs; an administrator retains normal control.
+The fixed name remains `paths::pipe_name()`. The service creates byte-mode, duplex pipe instances and rejects remote clients. Both ends use `FILE_FLAG_OVERLAPPED` with a completion event per operation: Windows serializes concurrent operations on a synchronous pipe file object, so separate reader/writer threads alone would deadlock. `GetOverlappedResult` waits for completion and `CancelIoEx` remains the shutdown mechanism. An allow-only ACL grants LocalSystem and Administrators full access and the local INTERACTIVE group the access needed to connect. There are no deny ACEs; an administrator retains normal control.
 
 One connection belongs to one helper process and one `client_session_id`. The first frame must be `Hello`. The service uses `GetNamedPipeClientProcessId` and accepts the connection only when that PID is a currently supervised helper and its Windows session matches `Hello.windows_session_id`. This binds frames to the helper the service launched rather than trusting a user-supplied PID or session ID. Any later screenshot naming another session is rejected.
 

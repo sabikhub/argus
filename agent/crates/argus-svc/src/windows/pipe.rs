@@ -20,15 +20,16 @@ use windows::Win32::Security::Authorization::{
 };
 use windows::Win32::Security::{PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES};
 use windows::Win32::Storage::FileSystem::{
-    CreateFileW, FILE_FLAGS_AND_ATTRIBUTES, FILE_SHARE_MODE, OPEN_EXISTING, PIPE_ACCESS_DUPLEX,
+    CreateFileW, FILE_FLAGS_AND_ATTRIBUTES, FILE_FLAG_OVERLAPPED, FILE_SHARE_MODE, OPEN_EXISTING,
+    PIPE_ACCESS_DUPLEX,
 };
 use windows::Win32::System::Pipes::{
-    ConnectNamedPipe, CreateNamedPipeW, DisconnectNamedPipe, GetNamedPipeClientProcessId,
-    PIPE_READMODE_BYTE, PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_BYTE, PIPE_UNLIMITED_INSTANCES,
-    PIPE_WAIT,
+    CreateNamedPipeW, DisconnectNamedPipe, GetNamedPipeClientProcessId, PIPE_READMODE_BYTE,
+    PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_BYTE, PIPE_UNLIMITED_INSTANCES, PIPE_WAIT,
 };
 use windows::Win32::System::IO::CancelIoEx;
 
+use super::pipe_io::{self, PipeStream};
 use crate::capture_store::CaptureStore;
 use crate::control::StopSignal;
 use crate::paths;
@@ -319,12 +320,13 @@ impl Drop for ConnectionGuard {
 }
 
 fn serve_connection(
-    mut file: File,
+    file: File,
     connection_id: u64,
     hub: PipeHub,
     store: CaptureStore,
     authorizer: Authorizer,
 ) -> anyhow::Result<()> {
+    let mut file = PipeStream::new(file);
     let hello = match pipe_protocol::read_message(&mut file) {
         Ok(Message::Hello(hello)) => hello,
         Ok(_) => {
@@ -515,7 +517,7 @@ fn create_pipe() -> windows::core::Result<HANDLE> {
     let handle = unsafe {
         CreateNamedPipeW(
             PCWSTR(name.as_ptr()),
-            PIPE_ACCESS_DUPLEX,
+            PIPE_ACCESS_DUPLEX | FILE_FLAG_OVERLAPPED,
             PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS,
             PIPE_UNLIMITED_INSTANCES,
             PIPE_BUFFER_BYTES,
@@ -548,7 +550,7 @@ impl Drop for SecurityDescriptor {
 }
 
 fn connect_client(handle: HANDLE) -> windows::core::Result<()> {
-    match unsafe { ConnectNamedPipe(handle, None) } {
+    match pipe_io::connect_named_pipe(handle) {
         Err(error) if error.code() == ERROR_PIPE_CONNECTED.to_hresult() => Ok(()),
         result => result,
     }

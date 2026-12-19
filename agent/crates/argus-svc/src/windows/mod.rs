@@ -5,6 +5,7 @@ pub mod capture;
 pub mod context;
 pub mod helper;
 pub mod pipe;
+pub mod pipe_io;
 pub mod screenshot;
 pub mod service;
 pub mod sessions;
