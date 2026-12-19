@@ -1,10 +1,32 @@
 #[cfg(windows)]
-fn main() -> anyhow::Result<()> {
+fn init_logging() {
+    use tracing_subscriber::layer::SubscriberExt;
+    use tracing_subscriber::util::SubscriberInitExt;
+
     let filter = std::env::var("ARGUS_LOG").unwrap_or_else(|_| "info".into());
-    tracing_subscriber::fmt()
-        .with_env_filter(tracing_subscriber::EnvFilter::new(filter))
-        .with_ansi(false)
+    let file = std::env::current_exe().ok().and_then(|path| {
+        let directory = path.parent()?.join("logs");
+        std::fs::create_dir_all(&directory).ok()?;
+        std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(directory.join(format!("ses-{}.log", std::process::id())))
+            .ok()
+    });
+    tracing_subscriber::registry()
+        .with(tracing_subscriber::EnvFilter::new(filter))
+        .with(tracing_subscriber::fmt::layer().with_ansi(false))
+        .with(file.map(|file| {
+            tracing_subscriber::fmt::layer()
+                .with_ansi(false)
+                .with_writer(std::sync::Mutex::new(file))
+        }))
         .init();
+}
+
+#[cfg(windows)]
+fn main() -> anyhow::Result<()> {
+    init_logging();
 
     unsafe {
         windows::Win32::UI::HiDpi::SetProcessDpiAwarenessContext(

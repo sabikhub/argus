@@ -145,6 +145,7 @@ fn default_desktop() -> windows::core::Result<bool> {
                 .position(|value| *value == 0)
                 .unwrap_or(buffer.len());
             let name = String::from_utf16_lossy(&buffer[..length]);
+            tracing::debug!(desktop = %name, "input desktop detected");
             Ok(name.eq_ignore_ascii_case("default"))
         })();
         let _ = CloseDesktop(desktop);

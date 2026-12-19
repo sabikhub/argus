@@ -201,9 +201,11 @@ fn run_client(
                         *lock(&config) = Some(updated.clone());
                         let _ = controls.send(HelperControl::Config(updated));
                         ready = true;
+                        tracing::debug!("capture configuration received");
                     }
                     ReaderEvent::Message(Message::CaptureRequest(request)) => {
                         let _ = controls.send(HelperControl::Capture(request));
+                        tracing::debug!("manual capture request received");
                     }
                     ReaderEvent::Message(Message::Ping) => {
                         let pong = Message::Pong(lock(&health.0).clone());
