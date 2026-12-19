@@ -222,7 +222,7 @@ fn gray(frame: &mut RawFrame, x: u32, y: u32, width: u32, height: u32) {
 
 fn encode(frame: &RawFrame) -> anyhow::Result<Vec<u8>> {
     let mut rgba = Vec::with_capacity(frame.bgra.len());
-    for pixel in frame.bgra.chunks_exact(4) {
+    for pixel in frame.bgra.as_chunks::<4>().0 {
         rgba.extend_from_slice(&[pixel[2], pixel[1], pixel[0], 255]);
     }
     let encoder = webp::Encoder::from_rgba(&rgba, frame.width, frame.height);
