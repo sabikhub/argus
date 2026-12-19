@@ -114,6 +114,10 @@ pub fn run(
                     }
                     if decision.private && blank_private_region(&mut frame, &decision) {
                         client.note_privacy_blank();
+                        tracing::debug!(
+                            monitor = frame.monitor.index,
+                            "private screenshot region blanked"
+                        );
                     }
                     match encode(&frame) {
                         Ok(payload) if payload.len() <= MAX_PAYLOAD_BYTES => {
@@ -129,6 +133,16 @@ pub fn run(
                                 size: payload.len() as u64,
                                 sha256: format!("{:x}", Sha256::digest(&payload)),
                             };
+                            tracing::debug!(
+                                capture_id = %metadata.capture_id,
+                                monitor = metadata.monitor,
+                                backend = ?metadata.backend,
+                                trigger = ?metadata.trigger,
+                                width = metadata.width,
+                                height = metadata.height,
+                                size = metadata.size,
+                                "screenshot submitted"
+                            );
                             client.submit_screenshot(metadata, payload);
                         }
                         Ok(_) => {

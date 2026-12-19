@@ -140,7 +140,7 @@ Then run as the installed LocalSystem service against staging and verify:
 - `svc.exe` and `ses.exe` compile with MSVC and zero warnings; the helper launches in a real interactive session.
 - Pipe rejects an unrelated process and a remote connection; an administrator can still stop/disable/delete the service normally.
 - Initial, interval, alert, and manual captures appear in the dashboard; two monitors produce two rows with the same timestamp and distinct monitor indices.
-- DXGI is used on a supported desktop; forced DXGI failure exercises GDI. Desktop/monitor changes recover from access loss.
+- DXGI is used on a supported desktop; forced DXGI failure exercises GDI. Debug builds accept `ARGUS_FORCE_GDI=1` in the helper environment for this verification; release builds ignore it. Desktop/monitor changes recover from access loss.
 - Images decode as WebP quality-70 output, dimensions and orientation are correct, and no OS capture indicator is suppressed.
 - Private app and URL cases gray the private region. An unavailable browser URL fails closed. No app/title/URL is present in pipe metadata.
 - Lock/unlock produces no lock-screen capture and no catch-up burst.

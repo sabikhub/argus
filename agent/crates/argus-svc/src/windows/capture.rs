@@ -89,6 +89,14 @@ impl CaptureEngine {
     }
 
     fn capture_one(&mut self, monitor: Monitor) -> anyhow::Result<CaptureOutcome> {
+        #[cfg(debug_assertions)]
+        if std::env::var_os("ARGUS_FORCE_GDI").is_some() {
+            return Ok(CaptureOutcome {
+                frame: capture_gdi(monitor)?,
+                backend: CaptureBackend::Gdi,
+                dxgi_fell_back: true,
+            });
+        }
         if !self.outputs.contains_key(&monitor.device) {
             match create_dxgi_output(&monitor) {
                 Ok(output) => {
