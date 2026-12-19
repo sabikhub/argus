@@ -180,6 +180,7 @@ fn run_client(
             match connect(&hello) {
                 Ok(connected) => {
                     connection = Some(connected);
+                    tracing::debug!("helper pipe connected");
                     ready = false;
                     awaiting_ack = false;
                     reconnect_delay = Duration::from_secs(1);
@@ -319,7 +320,8 @@ fn connect(hello: &Hello) -> anyhow::Result<Connection> {
                         return;
                     }
                 }
-                Err(_) => {
+                Err(error) => {
+                    tracing::debug!(%error, "helper pipe reader closed");
                     let _ = sender.send(ReaderEvent::Closed);
                     return;
                 }

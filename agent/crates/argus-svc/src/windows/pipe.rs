@@ -378,11 +378,13 @@ fn serve_connection(
         .name(format!("argus-pipe-writer-{connection_id}"))
         .spawn(move || {
             while let Ok(message) = receiver.recv() {
-                if pipe_protocol::write_message(&mut writer, &message).is_err() {
+                if let Err(error) = pipe_protocol::write_message(&mut writer, &message) {
+                    tracing::debug!(%error, connection_id, "capture pipe writer closed");
                     break;
                 }
             }
         })?;
+    tracing::debug!(connection_id, "sending capture configuration");
     sender.send(Message::Ready(hub.config()))?;
 
     loop {
