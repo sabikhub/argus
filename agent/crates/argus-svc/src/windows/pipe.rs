@@ -475,7 +475,7 @@ impl Drop for HubAttachment {
     }
 }
 
-fn send_direct(file: &mut File, message: Message) {
+fn send_direct(file: &mut PipeStream, message: Message) {
     let _ = pipe_protocol::write_message(file, &message);
 }
 
