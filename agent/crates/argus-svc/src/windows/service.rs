@@ -18,7 +18,7 @@ pub const SERVICE_NAME: &str = "argus-svc";
 /// Account the service must run under. `WTSQueryUserToken` requires LocalSystem
 /// plus SE_TCB_NAME, so any other account means no session helper is ever
 /// launched and the machine silently reports nothing.
-const LOCAL_SYSTEM_ACCOUNT: &str = r"NT AUTHORITY\LocalSystem";
+const LOCAL_SYSTEM_ACCOUNT: &str = r".\LocalSystem";
 pub const DISPLAY_NAME: &str = "Argus Monitoring Agent";
 pub const DESCRIPTION: &str = concat!(
     "Argus employee monitoring agent, deployed by ",
