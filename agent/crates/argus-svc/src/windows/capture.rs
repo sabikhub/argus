@@ -16,8 +16,8 @@ use windows::Win32::Graphics::Dxgi::Common::{
     DXGI_SAMPLE_DESC,
 };
 use windows::Win32::Graphics::Dxgi::{
-    CreateDXGIFactory1, IDXGIAdapter1, IDXGIFactory1, IDXGIOutputDuplication, IDXGIResource,
-    DXGI_OUTDUPL_FRAME_INFO,
+    CreateDXGIFactory1, IDXGIAdapter1, IDXGIFactory1, IDXGIOutput1, IDXGIOutputDuplication,
+    IDXGIResource, DXGI_OUTDUPL_FRAME_INFO,
 };
 use windows::Win32::Graphics::Gdi::{
     BitBlt, CreateCompatibleDC, CreateDCW, CreateDIBSection, DeleteDC, DeleteObject,
@@ -244,6 +244,7 @@ fn duplicate_output(
         )?;
         let device = device.context("D3D11CreateDevice returned no device")?;
         let context = context.context("D3D11CreateDevice returned no context")?;
+        let output: IDXGIOutput1 = output.cast()?;
         let duplication = output.DuplicateOutput(&device)?;
         let description = duplication.GetDesc();
         if !matches!(

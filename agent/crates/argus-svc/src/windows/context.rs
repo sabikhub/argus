@@ -25,7 +25,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 
 use crate::pipe_protocol::CaptureConfig;
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug)]
 pub struct ComApartment;
 
 impl ComApartment {
@@ -134,7 +134,7 @@ fn default_desktop() -> windows::core::Result<bool> {
             let mut buffer = [0u16; 260];
             let mut needed = 0u32;
             GetUserObjectInformationW(
-                desktop,
+                HANDLE(desktop.0),
                 UOI_NAME,
                 Some(buffer.as_mut_ptr().cast()),
                 std::mem::size_of_val(&buffer) as u32,
@@ -178,7 +178,7 @@ fn foreground() -> anyhow::Result<Foreground> {
             &mut length,
         )?;
         path.truncate(length as usize);
-        let path = String::from_utf16(path)?;
+        let path = String::from_utf16(&path)?;
         let app = std::path::Path::new(&path)
             .file_name()
             .and_then(|name| name.to_str())
@@ -207,7 +207,7 @@ fn browser_url(hwnd: HWND) -> anyhow::Result<String> {
         let root = automation.ElementFromHandle(hwnd)?;
         let condition = automation.CreatePropertyCondition(
             UIA_ControlTypePropertyId,
-            VARIANT::from(UIA_EditControlTypeId.0),
+            &VARIANT::from(UIA_EditControlTypeId.0),
         )?;
         let elements = root.FindAll(TreeScope_Descendants, &condition)?;
         let length = elements.Length()?.min(128);

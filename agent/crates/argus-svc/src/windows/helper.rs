@@ -12,11 +12,11 @@ use chrono::Utc;
 use uuid::Uuid;
 use windows::core::{PCWSTR, PWSTR};
 use windows::Win32::Foundation::{
-    CloseHandle, ERROR_PIPE_BUSY, GENERIC_READ, GENERIC_WRITE, HANDLE, HLOCAL,
+    CloseHandle, ERROR_PIPE_BUSY, E_FAIL, GENERIC_READ, GENERIC_WRITE, HANDLE, HLOCAL,
 };
 use windows::Win32::Security::Authorization::ConvertSidToStringSidW;
 use windows::Win32::Security::{
-    GetTokenInformation, LookupAccountSidW, OpenProcessToken, TokenUser, TOKEN_QUERY, TOKEN_USER,
+    GetTokenInformation, LookupAccountSidW, TokenUser, TOKEN_QUERY, TOKEN_USER,
 };
 use windows::Win32::Storage::FileSystem::{
     CreateFileW, FILE_FLAGS_AND_ATTRIBUTES, FILE_SHARE_MODE, OPEN_EXISTING,
@@ -25,7 +25,7 @@ use windows::Win32::System::Pipes::{
     SetNamedPipeHandleState, WaitNamedPipeW, PIPE_READMODE_BYTE, PIPE_WAIT,
 };
 use windows::Win32::System::RemoteDesktop::ProcessIdToSessionId;
-use windows::Win32::System::Threading::{GetCurrentProcess, GetCurrentProcessId};
+use windows::Win32::System::Threading::{GetCurrentProcess, GetCurrentProcessId, OpenProcessToken};
 use windows::Win32::System::IO::CancelIoEx;
 
 use crate::control::StopSignal;
@@ -463,7 +463,10 @@ unsafe fn account_name(
 
 unsafe fn pwstr(value: PWSTR) -> windows::core::Result<String> {
     if value.0.is_null() {
-        return Err(anyhow!("Windows returned a null string").into());
+        return Err(windows::core::Error::new(
+            E_FAIL,
+            "Windows returned a null string",
+        ));
     }
     let length = (0..).take_while(|index| *value.0.add(*index) != 0).count();
     Ok(String::from_utf16_lossy(std::slice::from_raw_parts(

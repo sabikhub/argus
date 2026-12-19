@@ -9,11 +9,11 @@ use std::thread::JoinHandle;
 
 use anyhow::{anyhow, Context};
 use argus_core::config::AgentConfig;
-use chrono::Utc;
 use uuid::Uuid;
 use windows::core::PCWSTR;
 use windows::Win32::Foundation::{
     CloseHandle, ERROR_PIPE_CONNECTED, GENERIC_READ, GENERIC_WRITE, HANDLE, HLOCAL,
+    INVALID_HANDLE_VALUE,
 };
 use windows::Win32::Security::Authorization::{
     ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1,
@@ -258,9 +258,11 @@ fn listen(
                     let store = store.clone();
                     let authorizer = authorizer.clone();
                     let active = active.clone();
+                    let handle = handle.0 as usize;
                     std::thread::Builder::new()
                         .name(format!("argus-pipe-{connection_id}"))
                         .spawn(move || {
+                            let handle = HANDLE(handle as *mut std::ffi::c_void);
                             let _guard = ConnectionGuard {
                                 handle,
                                 connection_id,
@@ -337,12 +339,12 @@ fn serve_connection(
             );
             return Err(anyhow!("first pipe frame was not Hello"));
         }
-        Err(error) => {
+        Err(read_error) => {
             send_direct(
                 &mut file,
-                error(None, PipeErrorCode::BadFrame, false, error.to_string()),
+                error(None, PipeErrorCode::BadFrame, false, read_error.to_string()),
             );
-            return Err(error.into());
+            return Err(read_error.into());
         }
     };
     let mut process_id = 0u32;
@@ -505,7 +507,7 @@ fn create_pipe() -> windows::core::Result<HANDLE> {
         lpSecurityDescriptor: descriptor.0 .0,
         bInheritHandle: false.into(),
     };
-    unsafe {
+    let handle = unsafe {
         CreateNamedPipeW(
             PCWSTR(name.as_ptr()),
             PIPE_ACCESS_DUPLEX,
@@ -516,6 +518,11 @@ fn create_pipe() -> windows::core::Result<HANDLE> {
             0,
             Some(&attributes),
         )
+    };
+    if handle == INVALID_HANDLE_VALUE {
+        Err(windows::core::Error::from_win32())
+    } else {
+        Ok(handle)
     }
 }
 

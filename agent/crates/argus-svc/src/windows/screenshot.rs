@@ -11,7 +11,7 @@ use uuid::Uuid;
 use windows::Win32::Foundation::RECT;
 
 use crate::control::StopSignal;
-use crate::pipe_protocol::{CaptureConfig, RequestTrigger, ScreenshotMetadata, MAX_PAYLOAD_BYTES};
+use crate::pipe_protocol::{RequestTrigger, ScreenshotMetadata, MAX_PAYLOAD_BYTES};
 
 use super::capture::{CaptureEngine, RawFrame};
 use super::context::{interactive_desktop, PrivacyDecision};
@@ -112,7 +112,7 @@ pub fn run(
                         client.note_capture_failure();
                         continue;
                     }
-                    if decision.private && blank_private_region(&mut frame, decision) {
+                    if decision.private && blank_private_region(&mut frame, &decision) {
                         client.note_privacy_blank();
                     }
                     match encode(&frame) {
@@ -163,7 +163,7 @@ fn valid_frame(frame: &RawFrame) -> bool {
         == Some(frame.bgra.len())
 }
 
-fn blank_private_region(frame: &mut RawFrame, decision: PrivacyDecision) -> bool {
+fn blank_private_region(frame: &mut RawFrame, decision: &PrivacyDecision) -> bool {
     if decision.blank_all {
         gray(frame, 0, 0, frame.width, frame.height);
         return true;
