@@ -1,8 +1,9 @@
 # Argus
 
 Argus is Nexity's employer-deployed Windows monitoring agent and web dashboard.
-This repository is private. Do not share captured employee data, enrollment
-credentials, or production secrets in GitHub issues, test output, or commits.
+This repository is public. Never commit captured employee data, enrollment
+credentials, production secrets, or other sensitive material. Redact test output
+before posting it publicly in GitHub issues or discussions.
 
 ## Current verification task
 
@@ -22,7 +23,7 @@ without downloading and replacing the whole directory.
 ### Git
 
 Install [Git for Windows](https://git-scm.com/download/win), then clone the
-private repository using a GitHub account that has access:
+public repository without signing in:
 
 ```powershell
 git clone https://github.com/sabikhub/argus.git
@@ -45,9 +46,9 @@ results rather than deleting or overwriting those changes.
 
 ### ZIP
 
-While signed in to a GitHub account with access, open
-<https://github.com/sabikhub/argus>, select **Code > Download ZIP**, and extract
-it. Open the extracted `argus-master` directory in a terminal.
+Open <https://github.com/sabikhub/argus> without signing in, select
+**Code > Download ZIP**, and extract it. Open the extracted `argus-master`
+directory in a terminal.
 
 A ZIP does not include Git history or support `git pull`. Download a fresh ZIP
 for each updated revision. The current revision is recorded in the build output
