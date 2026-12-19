@@ -377,11 +377,14 @@ fn serve_connection(
     let writer_thread = std::thread::Builder::new()
         .name(format!("argus-pipe-writer-{connection_id}"))
         .spawn(move || {
+            tracing::debug!(connection_id, "capture pipe writer ready");
             while let Ok(message) = receiver.recv() {
+                tracing::debug!(connection_id, "writing capture pipe frame");
                 if let Err(error) = pipe_protocol::write_message(&mut writer, &message) {
                     tracing::debug!(%error, connection_id, "capture pipe writer closed");
                     break;
                 }
+                tracing::debug!(connection_id, "capture pipe frame sent");
             }
         })?;
     tracing::debug!(connection_id, "sending capture configuration");

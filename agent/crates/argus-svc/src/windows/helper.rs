@@ -314,8 +314,10 @@ fn connect(hello: &Hello) -> anyhow::Result<Connection> {
     let reader = std::thread::Builder::new()
         .name("argus-helper-pipe-reader".into())
         .spawn(move || loop {
+            tracing::debug!("helper pipe reader waiting");
             match pipe_protocol::read_message(&mut reader) {
                 Ok(message) => {
+                    tracing::debug!("helper pipe frame read");
                     if sender.send(ReaderEvent::Message(message)).is_err() {
                         return;
                     }
