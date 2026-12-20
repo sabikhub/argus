@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
+<title>Argus | Windows pilot</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f3f6f8;color:#162b41;font:16px/1.5 system-ui,sans-serif}main{max-width:800px;padding:28px;margin:auto}
+header{background:#102a43;color:white;padding:24px;border-radius:16px}small{color:#7be6cf;font-weight:bold;letter-spacing:2px}
+h1{margin:6px 0;font-size:30px}h2{font-size:19px;margin:26px 0 10px}p{margin:8px 0}label{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:15px;background:white;border-bottom:1px solid #dae3eb}
+label span{max-width:520px}select,button{padding:10px;border:1px solid #ccd7df;border-radius:8px;font:inherit;background:white;color:inherit}button{background:#006b5e;color:white;cursor:pointer}code{overflow-wrap:anywhere}select.pass{background:#d6f8ec}select.fail{background:#ffe5dd}
+footer{margin:25px 0} @media(max-width:540px){label{align-items:start;flex-direction:column}}@media print{button{display:none}header,small{color:black}label{break-inside:avoid}}
+</style>
+<main><header><small>ARGUS &nbsp; / &nbsp; V1</small><h1>Windows pilot</h1>
+<p>Record only what you observe. This page works offline. Export before closing it to keep your results.</p></header>
+<h2>01 &nbsp; Local activity preview</h2>
+<p>Open PowerShell in the pilot folder of the Git checkout and run <code>.\Start-ArgusPilot.ps1 -Preview -Minutes 3</code>. Type START to participate.</p>
+<div id="local"></div>
+<h2>02 &nbsp; Live dashboard</h2>
+<p>Use a separate HTTPS test company with a free seat, one test employee and a one-use token. See README.txt for setup. Leave these checks pending if you only ran the preview.</p>
+<div id="live"></div>
+<footer><strong id="result" aria-live="polite"></strong>
+<p>This covers the attended timer only. Windows service installation, updates and Google sharing require separate tests.</p>
+<button id="save">Export results as JSON</button>
+<details><summary>Copy results manually</summary><textarea id="report" aria-label="Results JSON" readonly rows="10" style="width:100%"></textarea></details></footer></main>
+<script>
+const groups={
+local:['The timer shows active after about ten seconds.','After 70–80 seconds without input the timer shows idle.','Moving the mouse returns the timer to active within one sample.','Pressing Q in the console stops the preview.'],
+live:['The random PILOT label and version 0.1.0-pilot appear in PCs.','After mapping the account to the test employee, Overview shows active.','After the configured idle threshold plus a sample, Overview shows idle. Refresh to check.','After mouse movement and the next sample, Overview shows active again.','After Q, the employee leaves the connected count.','The pilot PC is revoked and shows offline in Settings.']};
+const checks=[];
+for(const [group,items] of Object.entries(groups)){
+ for(const [i,title] of items.entries()){
+ const row=document.createElement('label'),description=document.createElement('span'),select=document.createElement('select');
+ description.textContent=title;
+ for(const status of ['Pending','Pass','Fail','Blocked'])select.add(new Option(status,status.toLowerCase()));
+ row.append(description,select);document.getElementById(group).append(row);
+ checks.push({group,id:i+1,title,select});select.onchange=update;
+ }}
+function update(){
+ for(const {select} of checks)select.className=select.value;
+ document.getElementById('result').textContent=Object.keys(groups).map(group=>{
+ const rows=checks.filter(row=>row.group===group);
+ return group.toUpperCase()+'  '+rows.filter(row=>row.select.value==='pass').length+'/'+rows.length+' passed';
+ }).join('   ·   ');
+ document.getElementById('report').value=reportJSON();
+}
+function reportJSON(){
+ const data={kit:'argus-attended-v1',manual:true,exported:new Date().toISOString(),checks:checks.map(({group,id,title,select})=>({group,id,title,result:select.value}))};
+ return JSON.stringify(data,null,2);
+}
+update();
+document.getElementById('save').onclick=()=>{
+ const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([reportJSON()],{type:'application/json'}));
+ a.download='Argus-pilot-results.json';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),5000);
+};
+</script></html>
