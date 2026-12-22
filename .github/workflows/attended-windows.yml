@@ -1,0 +1,20 @@
+name: Attended Windows checks
+on:
+  push:
+    paths:
+      - 'pilot/windows/**'
+      - '.github/workflows/attended-windows.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  offline:
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Compile, test and validate unsigned MSIX
+        shell: powershell
+        run: .\pilot\windows\Build.ps1 -RequirePackage
