@@ -1,0 +1,9 @@
+{
+  "manifest_version": 3,
+  "name": "Argus · Sheets check",
+  "description": "Test one Google Sheets Share click locally. No uploads, background monitoring or Google API access.",
+  "version": "1.0.0",
+  "permissions": ["activeTab", "scripting"],
+  "action": { "default_popup": "check.html", "default_title": "Argus Sheets check" },
+  "content_security_policy": { "extension_pages": "script-src 'self'; object-src 'none'; connect-src 'none'" }
+}

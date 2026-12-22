@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Argus Sheets check</title>
+<style>
+body{margin:0;padding:18px;width:300px;font:14px/1.5 system-ui;color:#152b43}
+small{font-weight:700;letter-spacing:1.5px;color:#07665d}h1{font-size:20px;margin:6px 0}
+p{margin:8px 0 14px}button{width:100%;border:0;border-radius:8px;background:#006b5e;color:white;font:600 14px system-ui;padding:12px;cursor:pointer}
+button:disabled{opacity:.5;cursor:default}output{display:block;margin:12px 0;padding:10px;background:#edf6f4;border-radius:8px}
+</style></head>
+<body><small>ARGUS &nbsp; / &nbsp; LOCAL ONLY</small>
+<h1>Check the Share button</h1>
+<p>Start the check, then click Share once in this Sheet. Close the dialog without sending anything.</p>
+<output aria-live="polite" id="result">Checking tab…</output>
+<button id="start" disabled>Start 60-second check</button>
+<p>Only this tab. No document details are saved. No dashboard alert or permission change is confirmed.</p>
+<script type="module" src="check.js"></script></body></html>
