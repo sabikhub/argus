@@ -10,6 +10,7 @@ namespace Argus.Attended
 {
     internal sealed class Rejected : Exception
     {
+        public Rejected(string reason) : base(reason) {}
         public Rejected(int code) : base("Server refused the request (HTTP " + code + ").") {}
     }
 
@@ -48,14 +49,30 @@ namespace Argus.Attended
                 {
                     int status = (int)res.StatusCode;
                     if (status == 408 || status == 429 || status >= 500) throw new HttpRequestException();
+                    if (!signed && status == 403)
+                    {
+                        // Never echo server bodies or any part of a participant's token.
+                        var error = await res.Content.ReadAsStringAsync();
+                        if (error.Contains("Invalid or expired enrollment token."))
+                            throw new Rejected("Token not accepted");
+                        if (error.Contains("Seat limit reached") || error.Trim().Length == 0)
+                            throw new Rejected("Check seat and pilot settings");
+                    }
                     if (status != (signed ? 200 : 201)) throw new Rejected(status);
                     return await res.Content.ReadAsStringAsync();
                 }
             }
         }
 
+        public static bool ValidToken(string token)
+        {
+            return token != null && token.Length == 43 &&
+                System.Text.RegularExpressions.Regex.IsMatch(token, @"\A[A-Za-z0-9_-]{43}\z");
+        }
+
         public async Task Enroll(string token)
         {
+            if (!ValidToken(token)) throw new Rejected("Invalid token format");
             // This is the attended wire protocol version accepted by the existing server.
             var response = await Post("/api/agent/enroll", new {
                 token = token, hostname = label, os_version = "Windows pilot", agent_version = "0.1.0-pilot"

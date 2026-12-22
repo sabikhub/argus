@@ -11,11 +11,17 @@ namespace Argus.Attended
     internal sealed class Checks : HttpMessageHandler
     {
         int count;
+        string refusal;
+        internal Checks(string refusal = null) { this.refusal = refusal; }
         string first;
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage req, CancellationToken ct)
         {
             count++;
             var body = await req.Content.ReadAsStringAsync();
+            if (refusal != null) return new HttpResponseMessage(HttpStatusCode.Forbidden)
+            {
+                Content = new StringContent(refusal)
+            };
             if (count == 1)
             {
                 if (req.RequestUri.AbsolutePath != "/api/agent/enroll") throw new Exception("URL");
@@ -23,7 +29,7 @@ namespace Argus.Attended
                     Content = new StringContent("{\"device_id\":\"00000000-0000-0000-0000-000000000001\",\"device_key\":\"local-test\"}")
                 };
             }
-            if (req.Headers.Authorization.Scheme != "Device" || body.Contains("local-test") || body.Contains("test-token"))
+            if (req.Headers.Authorization.Scheme != "Device" || body.Contains("local-test") || body.Contains(new string('a', 41) + "-_"))
                 throw new Exception("Unexpected credentials");
             if (count == 2)
             {
@@ -41,12 +47,27 @@ namespace Argus.Attended
         internal static async Task Run()
         {
             Protocol.Check();
+            var sampleToken = new string('a', 41) + "-_";
+            if (Transport.ValidToken(sampleToken.Substring(1)) || Transport.ValidToken(sampleToken + "X")
+                || Transport.ValidToken(new string('a', 42) + "!")) throw new Exception("Token format");
+            foreach (var reason in new[] { "", "Invalid or expired enrollment token." })
+            {
+                using (var failed = new Transport(new Checks(reason)))
+                {
+                    try { await failed.Enroll(sampleToken); throw new Exception("Expected refusal"); }
+                    catch (Rejected ex)
+                    {
+                        if (ex.Message != (reason == "" ? "Check seat and pilot settings" : "Token not accepted"))
+                            throw new Exception("Wrong refusal");
+                    }
+                }
+            }
             var queue = new Pending();
             var now = DateTime.UtcNow;
             queue.Add(now.AddSeconds(-10), now, 90);
             using (var api = new Transport(new Checks()))
             {
-                await api.Enroll("test-token");
+                await api.Enroll(sampleToken);
                 try { await api.Send(queue.Next(now), false); throw new Exception("Expected outage"); }
                 catch (HttpRequestException) {}
                 var retry = queue.Next(now);

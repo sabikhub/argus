@@ -103,7 +103,16 @@ namespace Argus.Attended
 
         void ValidateStart(object sender, EventArgs args)
         {
-            start.Enabled = !running && !ending && agree.Checked && token.Text.Trim().Length > 0;
+            if (running || ending) return;
+            string value = token.Text.Trim();
+            bool valid = Transport.ValidToken(value);
+            start.Enabled = agree.Checked && valid;
+            if (value.Length > 0)
+            {
+                status.Text = valid ? "Ready to begin" : "Check token format";
+                remaining.Text = valid ? "Confirm consent, then select Start session." :
+                    "Paste the full 43-character token. Received " + value.Length + " characters.";
+            }
         }
 
         async Task Begin()
@@ -130,7 +139,23 @@ namespace Argus.Attended
                     status.Text = "Reporting";
                 }
             }
-            catch (Rejected e) { Finish(e.Message, "Check the token and available seat with your admin."); }
+            catch (Rejected e)
+            {
+                if (enrolled || stopping) Finish(e.Message, "Reporting stopped. Check enrollment with your admin.");
+                else
+                {
+                    running = false;
+                    token.Enabled = agree.Enabled = true;
+                    agree.Checked = false;
+                    stop.Enabled = start.Enabled = false;
+                    status.Text = e.Message;
+                    summary.Text = e.Message == "Token not accepted"
+                        ? "Use Copy token on the newest unused token."
+                        : "Check the free seat and single-use token in Settings.";
+                    remaining.Text = "Paste the token again, confirm consent and select Start.";
+                    token.Focus();
+                }
+            }
             catch (Exception)
             {
                 if (!enrolled) Finish("Could not start", "Check the connection and enrollment status before retrying.");
@@ -222,7 +247,11 @@ namespace Argus.Attended
                     using (var window = new Window())
                     {
                         if (window.running || window.start.Enabled || window.timer.Enabled) return 2;
-                        window.token.Text = "offline-test";
+                        window.agree.Checked = true;
+                        window.token.Text = "truncated";
+                        if (window.start.Enabled) return 7;
+                        window.agree.Checked = false;
+                        window.token.Text = new string('a', 43);
                         if (window.start.Enabled) return 3;
                         window.agree.Checked = true;
                         if (!window.start.Enabled) return 4;
