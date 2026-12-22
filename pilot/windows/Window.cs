@@ -61,7 +61,7 @@ namespace Argus.Attended
         }
         public Window()
         {
-            Text = "Argus Attended  |  Nexity";
+            Text = "Argus Attended  |  Nexity  |  " + Assembly.GetExecutingAssembly().GetName().Version;
             Font = new Font("Segoe UI", 10);
             BackColor = Color.White;
             ForeColor = Navy;
@@ -222,6 +222,13 @@ namespace Argus.Attended
                     using (var window = new Window())
                     {
                         if (window.running || window.start.Enabled || window.timer.Enabled) return 2;
+                        window.token.Text = "offline-test";
+                        if (window.start.Enabled) return 3;
+                        window.agree.Checked = true;
+                        if (!window.start.Enabled) return 4;
+                        window.agree.Checked = false;
+                        if (window.start.Enabled) return 5;
+                        if (IdleSeconds() < 0) return 6;
                     }
                     return 0;
                 }

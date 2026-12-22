@@ -5,6 +5,7 @@ param(
     [uri]$UpdateFolder,
     [uri]$TimestampUrl,
     [switch]$RequirePackage,
+    [switch]$ReturnPackage,
     [switch]$Launch
 )
 Set-StrictMode -Version Latest
@@ -36,7 +37,11 @@ function Sign-Release([string]$File) {
 }
 try {
     $compiler = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
-    $sources = @('Activity.cs','Transport.cs','Checks.cs','Window.cs') | ForEach-Object { Join-Path $PSScriptRoot $_ }
+    $sourceFile = Join-Path $dir 'Window.cs'
+    (Get-Content -LiteralPath (Join-Path $PSScriptRoot 'Window.cs') -Raw).Replace('AssemblyVersion("1.0.0.0")', ('AssemblyVersion("' + $Version + '")')) |
+        Set-Content -LiteralPath $sourceFile -Encoding UTF8
+    $sources = @('Activity.cs','Transport.cs','Checks.cs') | ForEach-Object { Join-Path $PSScriptRoot $_ }
+    $sources += $sourceFile
     $params = @('/nologo','/target:winexe','/platform:x64','/optimize+','/warnaserror+',
         '/r:System.Net.Http.dll','/r:System.Web.Extensions.dll','/r:System.Drawing.dll',
         '/r:System.Windows.Forms.dll',"/out:$exe") + $sources
@@ -110,6 +115,7 @@ try {
         }
     }
     Write-Host "Build directory: $dir"
+    if ($ReturnPackage -and $sdk) { Get-Item -LiteralPath $package }
     if ($Launch) { Start-Process -FilePath $exe }
 } finally {
     $report | ConvertTo-Json | Set-Content -Encoding UTF8 -LiteralPath (Join-Path $dir 'result.json')
