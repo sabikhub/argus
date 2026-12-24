@@ -31,3 +31,40 @@ try {
 } catch {
   result.textContent = "Cannot access this tab. Open the Sheet and try again.";
 }
+
+import {guard} from "./guard.mjs";
+const byId = id => document.getElementById(id);
+const feedback = byId("feedback");
+async function setupProtection() {
+  const [tab] = await chrome.tabs.query({active:true, currentWindow:true});
+  if (!tab || tab.incognito || !isSheet(tab.url)) return;
+  async function run(command, options = {}) {
+    const [frame] = await chrome.scripting.executeScript({
+      target:{tabId:tab.id}, func:guard, args:[{command, ...options}]
+    });
+    return frame.result;
+  }
+  const active = await run("status");
+  byId("setup").hidden = active;
+  byId("running").hidden = !active;
+  byId("protect").disabled = false;
+  feedback.textContent = active ? "Protection active in this tab." : "Get a code from Protection in the admin dashboard.";
+  byId("protect").onclick = async () => {
+    const code = byId("code").value.trim();
+    if (!/^[\w-]{43}$/.test(code)) return feedback.textContent = "Check the PC code.";
+    byId("protect").disabled = true;
+    try {
+      const policy = await chrome.runtime.sendMessage({code,body:{action:"policy"}});
+      if (!policy || policy.error) return feedback.textContent = "Check the connection and code expiry.";
+      const state = await run("start",{policy,code});
+      if (state === "Started") window.close();
+      else feedback.textContent = state;
+    } catch { feedback.textContent = "Unable to start. Reopen this tab."; }
+    finally { byId("protect").disabled = false; }
+  };
+  byId("review").onclick = async () => {
+    feedback.textContent = await run("check",{input:byId("emails").value});
+  };
+  byId("stop").onclick = async () => { await run("stop"); window.close(); };
+}
+setupProtection().catch(() => { feedback.textContent = "Cannot access this tab."; });

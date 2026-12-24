@@ -1,0 +1,63 @@
+// Run with playwright-core and CHROME_PATH. All page traffic intercepted locally.
+import {chromium} from "playwright-core";
+import assert from "node:assert/strict";
+import {guard} from "./sheets/guard.mjs";
+
+const browser = await chromium.launch({executablePath:process.env.CHROME_PATH});
+try {
+  const page = await browser.newPage();
+  await page.route("**/*", r => r.fulfill({contentType:"text/html",body:`
+    <button id="docs-share-button">Share</button>
+    <div role="dialog"><span data-email="a@example.org">A</span>
+    <span email="B@example.org">B</span>
+    <input value="private"><button id="send">Send</button></div>
+    <textarea>private</textarea>`}));
+  await page.goto("https://docs.google.com/spreadsheets/d/test/edit");
+  await page.context().setOffline(true);
+  await page.clock.install();
+  await page.evaluate(() => {
+    window.events = [];
+    window.chrome.runtime = {sendMessage:async ({body}) => {
+      if (window.offline) return {error:"offline"};
+      window.events.push(body); return {};
+    }};
+    window.copies = 0;
+    document.addEventListener("copy", e => { window.copies++; e.preventDefault(); });
+  });
+  const policy = {label:"PC", seconds:60, sheets:["test"], approved:["a@example.org"], block:true};
+  const start = (options={}) => page.evaluate(guard,{command:"start",policy:{...policy,...options}});
+  const reports = () => page.evaluate(() => window.events);
+  assert.match(await start({sheets:["different"]}),/outside/);
+  assert.equal(await start(),"Started");
+  await page.click("#send");
+  assert.equal((await reports()).length,1);
+  await page.click("#docs-share-button");
+  await page.click("#send");
+  assert.deepEqual((await reports()).at(-1).recipients,["a@example.org","b@example.org"]);
+  assert.match(await page.locator("html > div").innerText(),/1 unlisted/);
+  await page.locator("[data-email],[email]").evaluateAll(nodes=>nodes.forEach(el=>el.remove()));
+  await page.click("#docs-share-button");
+  await page.click("#send");
+  assert.deepEqual((await reports()).at(-1).recipients,[]);
+  assert.match(await page.evaluate(guard,{command:"check",input:"A@example.org"}),/listed/);
+  await page.evaluate(()=>window.offline=true);
+  await page.locator("textarea").selectText();
+  await page.keyboard.press("Control+c");
+  assert.equal(await page.evaluate(()=>window.copies),0);
+  await page.evaluate(()=>window.offline=false);
+  await page.clock.fastForward(5100);
+  assert.equal((await reports()).at(-1).action,"copy");
+  assert.ok(!JSON.stringify(await reports()).includes("private"));
+  await page.keyboard.press("Control+x");
+  assert.equal((await reports()).at(-1).action,"cut");
+  await page.evaluate(guard,{command:"stop"});
+  await page.evaluate(()=>document.execCommand("copy"));
+  assert.equal(await page.evaluate(()=>window.copies),1);
+  await start({block:false});
+  await page.evaluate(()=>document.execCommand("copy"));
+  assert.equal(await page.evaluate(()=>window.copies),2);
+  assert.equal((await reports()).at(-1).action,"copy");
+  await page.clock.fastForward(61000);
+  assert.equal(await page.evaluate(guard,{command:"status"}),false);
+  console.log("PASS scope, recipients, no content, copy/cut, retry, warning mode, stop, expiry");
+} finally { await browser.close(); }

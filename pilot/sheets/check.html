@@ -5,11 +5,26 @@ body{margin:0;padding:18px;width:300px;font:14px/1.5 system-ui;color:#152b43}
 small{font-weight:700;letter-spacing:1.5px;color:#07665d}h1{font-size:20px;margin:6px 0}
 p{margin:8px 0 14px}button{width:100%;border:0;border-radius:8px;background:#006b5e;color:white;font:600 14px system-ui;padding:12px;cursor:pointer}
 button:disabled{opacity:.5;cursor:default}output{display:block;margin:12px 0;padding:10px;background:#edf6f4;border-radius:8px}
+input,textarea{box-sizing:border-box;width:100%;margin:6px 0;padding:8px}button{margin:4px 0}
 </style></head>
-<body><small>ARGUS &nbsp; / &nbsp; LOCAL ONLY</small>
+<body>
+<small>ARGUS &nbsp; / &nbsp; ATTENDED PILOT</small>
+<h1>Protect this Sheet</h1>
+<section id="setup">
+<p>For up to 30 minutes, report this Sheet ID, visible sharing addresses, share actions and copy or cut attempts to your Argus admin. The policy may block copying. No clipboard contents. Reloading ends protection.</p>
+<label>Private PC code<input type="password" autocomplete="off" id="code"></label>
+<button id="protect" disabled>Agree and start protection</button>
+</section>
+<section id="running" hidden>
+<label>Check proposed recipients with admin<textarea id="emails" placeholder="Email addresses only"></textarea></label>
+<button id="review">Check and report</button>
+<button id="stop">Stop protection</button>
+</section>
+<output id="feedback" aria-live="polite">Open a regular Sheet to start.</output>
+<hr><small>ARGUS &nbsp; / &nbsp; LOCAL ONLY</small>
 <h1>Check the Share button</h1>
 <p>Start the check, then click Share once in this Sheet. Close the dialog without sending anything.</p>
 <output aria-live="polite" id="result">Checking tab…</output>
 <button id="start" disabled>Start 60-second check</button>
-<p>Only this tab. No document details are saved. No dashboard alert or permission change is confirmed.</p>
+<p>Only this tab. This local test alone sends no reports. It cannot verify a permission change.</p>
 <script type="module" src="check.js"></script></body></html>

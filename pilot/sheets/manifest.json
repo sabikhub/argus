@@ -1,9 +1,23 @@
 {
   "manifest_version": 3,
-  "name": "Argus · Sheets check",
-  "description": "Test one Google Sheets Share click locally. No uploads, background monitoring or Google API access.",
-  "version": "1.0.0",
-  "permissions": ["activeTab", "scripting"],
-  "action": { "default_popup": "check.html", "default_title": "Argus Sheets check" },
-  "content_security_policy": { "extension_pages": "script-src 'self'; object-src 'none'; connect-src 'none'" }
+  "name": "Argus \u00b7 Sheets check",
+  "description": "Local Share test or attended Sheet protection with visible, time-limited Argus reporting.",
+  "version": "1.1.0",
+  "permissions": [
+    "activeTab",
+    "scripting"
+  ],
+  "action": {
+    "default_popup": "check.html",
+    "default_title": "Argus Sheets check"
+  },
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'none'; connect-src https://argus.nexityservices.com"
+  },
+  "host_permissions": [
+    "https://argus.nexityservices.com/*"
+  ],
+  "background": {
+    "service_worker": "worker.js"
+  }
 }
