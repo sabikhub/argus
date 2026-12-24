@@ -3,6 +3,8 @@ on:
   push:
     paths:
       - 'pilot/windows/**'
+      - 'pilot/*.ps1'
+      - 'pilot/sheets/**'
       - '.github/workflows/attended-windows.yml'
   workflow_dispatch:
 permissions:
@@ -15,6 +17,9 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
+      - name: Validate the attended PC launcher without enrolment
+        shell: powershell
+        run: .\pilot\Start-PilotPC1.ps1 -SelfTest
       - name: Compile, test and validate unsigned MSIX
         shell: powershell
         run: .\pilot\windows\Build.ps1 -RequirePackage
