@@ -33,7 +33,7 @@ enter the same code and agree to start. Check that the protection banner appears
   banner and review record. Do not paste sensitive information anywhere.
 * Connect and disconnect an authorized USB drive. Check the admin's Protection
   count, which polls every 15 seconds. Refresh the activity table, verify the
-  PC label, actions and review queue, then mark reviewed.
+  PC label, actions and review queue, then select a decision and save the review. Reopen to return it to the queue.
 * Stop the banner, press Q in PowerShell and revoke the code. Reports already
   received remain visible. No automatic deletion is configured in this pilot.
 

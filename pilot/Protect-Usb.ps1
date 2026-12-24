@@ -113,7 +113,7 @@ $secret = Read-Host 'Private PC code' -AsSecureString
 $code = [System.Net.NetworkCredential]::new('', $secret).Password.Trim()
 try {
     if ($code -notmatch '^[A-Za-z0-9_-]{43}$') { throw 'Invalid code format.' }
-    $session = Invoke-ArgusReport @{ action = 'status' }
+    $session = Invoke-ArgusReport @{ action = 'usb_status' }
     $until = [DateTime]::UtcNow.AddSeconds([Math]::Min(1800,[int]$session.seconds))
     Write-Host "Checking $($session.label). Press Q to finish."
     $previous = $null
@@ -129,7 +129,7 @@ try {
         $previous = $current
         try {
             if ([DateTime]::UtcNow -ge $heartbeat) {
-                $null = Invoke-ArgusReport @{ action = 'status' }
+                $null = Invoke-ArgusReport @{ action = 'usb_status' }
                 $heartbeat = [DateTime]::UtcNow.AddSeconds(30)
             }
             while ($pending.Count -gt 0) {

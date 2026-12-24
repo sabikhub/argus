@@ -10,7 +10,7 @@ try {
     <button id="docs-share-button">Share</button>
     <div role="dialog"><span data-email="a@example.org">A</span>
     <span email="B@example.org">B</span>
-    <input value="private"><button id="send">Send</button></div>
+    <input value="private"><button id="send">Send</button><button id="remove">Remove access</button></div>
     <textarea>private</textarea>`}));
   await page.goto("https://docs.google.com/spreadsheets/d/test/edit");
   await page.context().setOffline(true);
@@ -18,6 +18,7 @@ try {
   await page.evaluate(() => {
     window.events = [];
     window.chrome.runtime = {sendMessage:async ({body}) => {
+      if (window.revoked) return {error:403};
       if (window.offline) return {error:"offline"};
       window.events.push(body); return {};
     }};
@@ -35,6 +36,9 @@ try {
   await page.click("#send");
   assert.deepEqual((await reports()).at(-1).recipients,["a@example.org","b@example.org"]);
   assert.match(await page.locator("html > div").innerText(),/1 unlisted/);
+  await page.click("#docs-share-button");
+  await page.click("#remove");
+  assert.equal((await reports()).at(-1).action,"remove_attempt");
   await page.locator("[data-email],[email]").evaluateAll(nodes=>nodes.forEach(el=>el.remove()));
   await page.click("#docs-share-button");
   await page.click("#send");
@@ -59,5 +63,11 @@ try {
   assert.equal((await reports()).at(-1).action,"copy");
   await page.clock.fastForward(61000);
   assert.equal(await page.evaluate(guard,{command:"status"}),false);
-  console.log("PASS scope, recipients, no content, copy/cut, retry, warning mode, stop, expiry");
+  await start({seconds:120});
+  await page.clock.fastForward(31000);
+  assert.deepEqual((await reports()).at(-1),{action:"sheets_status"});
+  await page.evaluate(()=>window.revoked=true);
+  await page.clock.fastForward(31000);
+  assert.equal(await page.evaluate(guard,{command:"status"}),false);
+  console.log("PASS revocation, scope, recipients, no content, copy/cut, retry, warning mode, stop, expiry");
 } finally { await browser.close(); }

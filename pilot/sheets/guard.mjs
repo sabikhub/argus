@@ -47,7 +47,7 @@ export function guard({command, policy, code, input}) {
     try {
       do {
         const event = queue[0];
-        const response = await chrome.runtime.sendMessage({code, body:event || {action:"status"}});
+        const response = await chrome.runtime.sendMessage({code, body:event || {action:"sheets_status"}});
         if (!response || response.error === "offline" || response.error >= 500) throw Error();
         if (response.error === 403) return stop();
         if (response.error) lost = true;

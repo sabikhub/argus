@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Argus \u00b7 Sheets check",
   "description": "Local Share test or attended Sheet protection with visible, time-limited Argus reporting.",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "permissions": [
     "activeTab",
     "scripting"

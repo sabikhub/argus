@@ -40,7 +40,10 @@ Explain the data below to the participant. Confirm they agree and decide how lon
 .\pilot\Start-PilotPC1.ps1
 ```
 
-Type **OPEN**. Enter the protection code in the new USB window. Return to the original window, type **START** and enter the enrolment token. Once the timer reports, map its random **PILOT-** label to the participant under [Windows accounts](https://argus.nexityservices.com/app/settings/windows-accounts). On the protected Sheet, click Argus, enter the protection code and select **Agree and start protection**. Look for the banner.
+Type **OPEN**. Enter the protection code in the new USB window. Return to the original window, type **START** and enter the enrolment token. Once the timer reports, map its random **PILOT-** label to the participant under [Windows accounts](https://argus.nexityservices.com/app/settings/windows-accounts). On the protected Sheet, click Argus, enter the protection code and select **Agree and start protection**. Look for the banner. In Protection, check the Sheets and USB indicators after 15 seconds.
+Both should show **Connected** with the new scripts and extension 1.2.0. A gap over 90 seconds
+changes the affected indicator to **No recent contact**. This can happen when a tab sleeps
+or a check stops. A heartbeat alone cannot prove the extension is installed on every profile.
 
 | Check | Action | Expected result |
 |---|---|---|
@@ -48,7 +51,11 @@ Type **OPEN**. Enter the protection code in the new USB window. Return to the or
 | Sharing | Open Share and cancel. In Argus use **Check and report** with a listed address and a real unlisted address approved for this check. No invitation is needed. | Protection logs the Share click and manual check. The unlisted address needs review. |
 | Copy | Try Ctrl+C on a non-sensitive cell in the protected tab. | The banner warns and the attempt appears in Protection. |
 | USB | Insert an approved USB drive, wait 10 seconds, safely eject it and unplug it. | Protection shows device category, connection and removal. |
-| Review | Refresh Protection and mark an item reviewed. | The pending count drops. The entry stays in the log. |
+| Review | Filter by PC, Sheet, day or action. Save a decision on a pending item. | The pending count drops. Reopen the item to return it to the queue. |
+
+**During an interruption** the activity timer keeps up to 24 batches for four minutes in memory. Keep the console open to retry. Stopping discards any outstanding batches.
+
+**Quick removal** flags a send attempt followed by a removal attempt received within ten minutes for the same PC code and Sheet. This is based on arrival times. Network delays can affect the result and the recipients may differ. Review the evidence before choosing Permission check, Authorized or Unauthorized.
 
 **What the records mean.** The timer estimates activity from time since input. The protection label is assigned by the administrator. Argus records Sheet IDs, visible recipient emails, sharing and copy attempts and USB categories. It does not collect clipboard contents, USB serial numbers or files. Google dialogs can hide recipients. A click or manual check cannot prove access changed. Protection covers standard copy and cut actions in the activated tab until navigation, reload or stop. USB events cannot prove file transfers. WhatsApp and Google API verification are outside this pilot.
 

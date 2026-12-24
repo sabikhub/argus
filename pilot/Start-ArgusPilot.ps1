@@ -54,6 +54,38 @@ function Send-ArgusBatch([object[]]$Intervals) {
     $null = Invoke-RestMethod -Uri "$origin/api/agent/events" -Method Post -Body $bytes -Headers $headers -ContentType 'application/json' -MaximumRedirection 0 -TimeoutSec 8
 }
 
+# Bound replay to this console session and stay inside the server's five-minute window.
+function Add-PilotBatch([Collections.Queue]$Queue, [datetime]$At, [object[]]$Items) {
+    $removed = 0
+    while ($Queue.Count -and ($Queue.Count -ge 24 -or ($At - $Queue.Peek().At).TotalSeconds -gt 240)) {
+        $null = $Queue.Dequeue()
+        $removed++
+    }
+    $Queue.Enqueue(@{ At=$At; Items=$Items })
+    return $removed
+}
+
+function Send-PilotPending([Collections.Queue]$Queue) {
+    # Limit catch-up work between samples and leave time to respond to Q.
+    $budget = [Diagnostics.Stopwatch]::StartNew()
+    for ($i = 0; $i -lt 6 -and $Queue.Count -and $budget.Elapsed.TotalSeconds -lt 2; $i++) {
+        try {
+            Send-ArgusBatch $Queue.Peek().Items
+        } catch {
+            $failure = $_.Exception
+            if (!$failure.PSObject.Properties['Response']) { throw }
+            if ($failure.Response) {
+                $status = [int]$failure.Response.StatusCode
+                if ($status -lt 500 -and $status -notin 408,429) {
+                    throw "Pilot reporting stopped (HTTP $status). Check the pilot seat and session."
+                }
+            }
+            return
+        }
+        $null = $Queue.Dequeue()
+    }
+}
+
 if ($SelfTest) {
     $start = [datetime]::UtcNow
     $end = $start.AddSeconds(10)
@@ -66,17 +98,32 @@ if ($SelfTest) {
     $identity = @{device_id='sample'; device_key='pilot-test'}
     $session = @{sid='sample'}
     $origin = 'https://example.invalid'
+    $simulateOutage = $false
+    $attempts = [Collections.ArrayList]::new()
     function Invoke-RestMethod {
         param($Uri,$Method,$Body,$Headers,$ContentType,$MaximumRedirection,$TimeoutSec)
         $parsed = [Text.Encoding]::UTF8.GetString($Body) | ConvertFrom-Json
         if ($parsed.events -isnot [array] -or $parsed.events.Count -ne $expected -or $parsed.session.sid -ne 'sample') {
             throw 'Invalid events payload'
         }
+        if ($parsed.events.Count) { $null = $attempts.Add($parsed.events[0].event_id) }
+        if ($simulateOutage) { throw [Net.WebException]::new('Offline test') }
     }
     $expected = 0
     Send-ArgusBatch @()
     $expected = 2
     Send-ArgusBatch $events
+    $queue = [Collections.Queue]::new()
+    $null = Add-PilotBatch $queue $start $events
+    $simulateOutage = $true
+    Send-PilotPending $queue
+    if ($queue.Count -ne 1) { throw 'Lost pending interval' }
+    $simulateOutage = $false
+    Send-PilotPending $queue
+    if ($queue.Count -or $attempts.Count -ne 3 -or $attempts[1] -ne $attempts[2]) { throw 'Retry failed' }
+    for ($i = 0; $i -lt 25; $i++) { $removed = Add-PilotBatch $queue $start $events }
+    if ($queue.Count -ne 24 -or $removed -ne 1) { throw 'Queue capacity' }
+    if ((Add-PilotBatch $queue $start.AddSeconds(241) $events) -ne 24) { throw 'Queue expiry' }
     Write-Host 'Offline pilot checks passed. No live reporting or Windows APIs were used.'
     return
 }
@@ -97,6 +144,7 @@ if ($Preview) {
     Write-Host "ARGUS PILOT | $origin | Up to $Minutes minutes"
     Write-Host 'This sends a random pilot PC label, version, times and estimated active/idle intervals to your organization.'
     Write-Host 'No screen contents, input text, real account names, URLs or application names are sent.'
+    Write-Host 'If offline, up to four minutes of activity will retry in memory until you stop.'
     Write-Host 'One temporary enrolment seat is used. Keep this console open and visible. Press Q to finish.'
 }
 if ((Read-Host 'Type START to participate') -cne 'START') { return }
@@ -140,7 +188,12 @@ $last = [datetime]::UtcNow
 $session = @{client_session_id=[guid]::NewGuid().ToString(); sid=$label; username=$label; domain='PILOT'; started_at=$last.ToString('o')}
 $timer = [Diagnostics.Stopwatch]::StartNew()
 try {
-    if (!$Preview) { Send-ArgusBatch @() }
+    if (!$Preview) {
+        $queue = [Collections.Queue]::new()
+        $null = Add-PilotBatch $queue $last @()
+        Send-PilotPending $queue
+        if ($queue.Count) { Write-Warning 'Waiting to connect. Keep this console open.' }
+    }
     Write-Host "Sampling every 10 seconds. Idle threshold: $threshold seconds. Press Q to stop."
     while ($timer.Elapsed.TotalMinutes -lt $Minutes) {
         if ([Console]::KeyAvailable -and [Console]::ReadKey($true).Key -eq 'Q') { break }
@@ -150,7 +203,14 @@ try {
         $events = @(New-ArgusInterval $last $now ([ArgusPilotIdle]::Seconds()) $threshold)
         $last = $now
         if (!$events.Count) { Write-Host 'Clock or sleep gap skipped.'; continue }
-        if (!$Preview) { Send-ArgusBatch $events }
+        if (!$Preview) {
+            $removed = Add-PilotBatch $queue $now $events
+            if ($removed) { Write-Warning "$removed expired activity batches discarded." }
+            $previous = $queue.Count
+            Send-PilotPending $queue
+            if ($queue.Count) { Write-Warning "$($queue.Count) batches waiting. Retrying while open." }
+            elseif ($previous -gt 1) { Write-Host 'Activity reporting caught up.' }
+        }
         $state = if ($events[-1].idle) { 'idle' } else { 'active' }
         Write-Host "$label | $state | sampled at $($now.ToString('HH:mm:ss')) UTC | Q to stop"
     }
@@ -158,6 +218,8 @@ try {
     if ($Preview) {
         Write-Host 'Offline preview stopped.'
     } else {
+        if ($queue.Count) { Write-Warning "$($queue.Count) unsent batches discarded on stop." }
+        $queue.Clear()
         $session.ended_at = [datetime]::UtcNow.ToString('o')
         try { Send-ArgusBatch @() } catch { Write-Warning 'Could not confirm session closure.' }
         $identity = $null
