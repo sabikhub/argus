@@ -73,12 +73,12 @@ namespace Argus.Attended
     public static class Protocol
     {
         static string Hex(byte[] bytes) { return BitConverter.ToString(bytes).Replace("-", "").ToLowerInvariant(); }
-        public static string Sign(string key, string stamp, byte[] bytes)
+        public static string Sign(string key, string stamp, byte[] bytes, string path = "/api/agent/events")
         {
             using (var sha = SHA256.Create())
             using (var mac = new HMACSHA256(Encoding.UTF8.GetBytes(key)))
             {
-                string text = "POST\n/api/agent/events\n" + stamp + "\n" + Hex(sha.ComputeHash(bytes));
+                string text = "POST\n" + path + "\n" + stamp + "\n" + Hex(sha.ComputeHash(bytes));
                 return Hex(mac.ComputeHash(Encoding.UTF8.GetBytes(text)));
             }
         }

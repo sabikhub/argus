@@ -9,9 +9,11 @@ test('active tab injection and a single reporting origin', () => {
   for (const url of ['https://docs.google.com.evil.org/spreadsheets/d/a','https://docs.google.com/document/d/a',
     'https://drive.google.com/', 'http://docs.google.com/spreadsheets/d/id', undefined]) assert.equal(isSheet(url),false);
   const manifest = JSON.parse(readFileSync(new URL('./sheets/manifest.json',import.meta.url)));
-  assert.deepEqual(manifest.permissions,['activeTab','scripting']);
+  assert.deepEqual(manifest.permissions,['activeTab','scripting','storage']);
   assert.deepEqual(manifest.host_permissions,['https://argus.nexityservices.com/*']);
-  assert.equal(manifest.content_scripts,undefined);
+  assert.deepEqual(manifest.content_scripts,[
+    {matches:['https://argus.nexityservices.com/connect-sheets*'], js:['bridge.js']}
+  ]);
   assert.deepEqual(manifest.background,{service_worker:'worker.js'});
 });
 test('wrong origin is refused before any listener is attached', () => {

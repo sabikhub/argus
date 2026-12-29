@@ -1,5 +1,6 @@
 using System;
 using System.Diagnostics;
+using System.IO;
 using System.Drawing;
 using System.Net.Http;
 using System.Runtime.InteropServices;
@@ -27,7 +28,13 @@ namespace Argus.Attended
             return (int)(unchecked((uint)Environment.TickCount - last.tick) / 1000u);
         }
 
-        readonly TextBox token = new TextBox();
+        readonly Button connect = new Button(), tests = new Button();
+        readonly Label identity, description;
+        readonly UsbCheck usb = new UsbCheck();
+        Profile profile;
+        bool broken, scanning;
+        double nextScan;
+        string usbState = "USB waiting";
         readonly CheckBox agree = new CheckBox();
         readonly ComboBox duration = new ComboBox();
         int sessionMinutes = 30;
@@ -67,40 +74,63 @@ namespace Argus.Attended
             Font = new Font("Segoe UI", 10);
             BackColor = Color.White;
             ForeColor = Navy;
-            ClientSize = new Size(544, 452);
+            ClientSize = new Size(544, 542);
             AutoScaleDimensions = new SizeF(96, 96);
             AutoScaleMode = AutoScaleMode.Dpi;
             FormBorderStyle = FormBorderStyle.FixedDialog;
             StartPosition = FormStartPosition.CenterScreen;
             MaximizeBox = MinimizeBox = false;
             Line("ARGUS    /    ATTENDED SESSION", 21, 24, 10, true).ForeColor = Teal;
-            status = Line("Ready to begin", 48, 44, 19, true);
-            Line("For the selected duration, this app sends a random PC label, timestamps and estimated active or idle time to argus.nexityservices.com. Your admin can link the label to you. No screen contents, typed text, URLs or app names are sent.", 98, 94, 10, false);
-            Line("Single-use enrollment token", 197, 23, 10, true);
-            duration.SetBounds(365, 187, 150, 28);
+            var folder = new LinkLabel { Text = "Sheets extension folder", Left = 343, Top = 19, Width = 180 };
+            Controls.Add(folder);
+            folder.BringToFront();
+            folder.Click += delegate {
+                try { Process.Start(ExtensionFolder()); }
+                catch { MessageBox.Show("Cannot prepare extension files. Check folder access."); }
+            };
+            status = Line("Connect this PC", 48, 43, 17, true);
+            identity = Line("Approve once in the dashboard. This app remembers your Windows account.", 95, 55, 10, true);
+            description = Line("Your administrator chooses the employee and protection settings. Check the matching value before approving.", 153, 95, 10, false);
+            ActionButton(connect, "Connect to Argus", 27, Teal);
+            ActionButton(tests, "Run all checks", 283, Navy);
+            connect.Top = tests.Top = 255;
+            duration.SetBounds(365, 319, 150, 28);
             duration.DropDownStyle = ComboBoxStyle.DropDownList;
             duration.AccessibleName = "Session duration";
             duration.Items.AddRange(new object[] { "30 minutes", "2 hours", "4 hours", "8 hours" });
             duration.SelectedIndex = 0;
             duration.SelectedIndexChanged += delegate { agree.Checked = false; };
             Controls.Add(duration);
-            token.SetBounds(27, 224, 488, 30);
-            token.UseSystemPasswordChar = true;
-            token.MaxLength = 256;
-            Controls.Add(token);
-            agree.SetBounds(27, 259, 490, 32);
-            agree.Text = "I agree to share my activity for this session.";
+            agree.SetBounds(27, 315, 330, 42);
+            agree.Text = "I agree to these checks for this session.";
             Controls.Add(agree);
-            summary = Line("The app only reports while this window is open.", 304, 25, 10, false);
-            remaining = Line("Stop at any time. Unsent data is cleared on exit.", 332, 36, 10, false);
+            summary = Line("Reporting starts only when you select Start.", 365, 46, 10, false);
+            remaining = Line("Stop at any time. Unsent data is cleared on exit.", 414, 45, 10, false);
             ActionButton(start, "Start session", 27, Teal);
             ActionButton(stop, "Stop", 283, Navy);
-            start.Enabled = stop.Enabled = false;
-            agree.CheckedChanged += ValidateStart;
-            token.TextChanged += ValidateStart;
+            start.Top = stop.Top = 470;
+            agree.Enabled = start.Enabled = stop.Enabled = false;
+            agree.CheckedChanged += delegate { start.Enabled = profile != null && !running && agree.Checked; };
+            connect.Click += async delegate {
+                if (running) { await ConnectBrowser(); return; }
+                if (profile != null || broken)
+                {
+                    if (MessageBox.Show("Remove the saved pairing here? Revoke this PC in the dashboard to free its seat.",
+                        "Forget this PC", MessageBoxButtons.YesNo) != DialogResult.Yes) return;
+                    try { api.Forget(); Close(); } catch { status.Text = "Could not remove pairing"; }
+                    return;
+                }
+                await Connect();
+            };
+            tests.Click += async delegate { await Check(); };
             start.Click += async delegate { await Begin(); };
             stop.Click += delegate { if (ending) Close(); else RequestStop(); };
             timer.Tick += async delegate { await Tick(); };
+            Shown += async delegate {
+                try { api.Restore(); }
+                catch { broken = true; connect.Text = "Forget damaged pairing"; status.Text = "Cannot read saved pairing"; return; }
+                if (api.Paired) await Connect();
+            };
             FormClosing += delegate(object sender, FormClosingEventArgs args) {
                 if (running && args.CloseReason == CloseReason.UserClosing) {
                     args.Cancel = true;
@@ -110,69 +140,128 @@ namespace Argus.Attended
             FormClosed += delegate { timer.Dispose(); api.Dispose(); };
         }
 
-        void ValidateStart(object sender, EventArgs args)
+        static string ExtensionFolder()
         {
-            if (running || ending) return;
-            string value = token.Text.Trim();
-            bool valid = Transport.ValidToken(value);
-            start.Enabled = agree.Checked && valid;
-            if (value.Length > 0)
+            string path = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "Nexity", "Argus", "Sheets");
+            Directory.CreateDirectory(path);
+            foreach (string name in new[] { "manifest.json", "check.html", "check.js", "worker.js", "bridge.js", "local.mjs", "guard.mjs" })
             {
-                status.Text = valid ? "Ready to begin" : "Check token format";
-                remaining.Text = valid ? "Confirm consent, then select Start session." :
-                    "Paste the full 43-character token. Received " + value.Length + " characters.";
+                using (var resource = Assembly.GetExecutingAssembly().GetManifestResourceStream(name))
+                using (var file = File.Create(Path.Combine(path, name))) resource.CopyTo(file);
             }
+            return path;
+        }
+
+        async Task Connect()
+        {
+            connect.Enabled = tests.Enabled = false;
+            try
+            {
+                if (!api.Paired)
+                {
+                    string proof = Transport.Proof();
+                    string challenge = Transport.Challenge(proof);
+                    status.Text = "Match   " + challenge.Substring(0, 12);
+                    identity.Text = "Choose the employee and approve this PC in the browser. Only approve if the values match.";
+                    Process.Start("https://argus.nexityservices.com/app/pair/" + challenge);
+                    var wait = Stopwatch.StartNew();
+                    while (!IsDisposed && wait.Elapsed.TotalMinutes < 5)
+                    {
+                        await Task.Delay(3000);
+                        if (IsDisposed) return;
+                        if (await api.Claim(proof)) break;
+                    }
+                    if (!api.Paired) { status.Text = "Approval timed out"; return; }
+                }
+                profile = await api.ProfileInfo();
+                status.Text = "Ready to start";
+                identity.Text = profile.company + "   /   " + profile.employee + Environment.NewLine + profile.label;
+                description.Text = "Reports active and idle intervals" + (profile.usb ? " and USB device categories and changes." : ".") +
+                    (profile.sheets > 0 ? " Optional extension for " + profile.sheets +
+                    " Sheets reports sharing, visible recipient emails and copy attempts. Copy " +
+                    (profile.block ? "blocking" : "warnings") + " enabled." : " No Sheets configured.") +
+                    " No typed text or clipboard contents.";
+                connect.Text = "Forget this PC";
+                agree.Enabled = true;
+            }
+            catch (Rejected) { broken = api.Paired; status.Text = "Approval unavailable"; if (broken) connect.Text = "Forget this PC"; }
+            catch { status.Text = "Connection failed"; connect.Text = "Retry connection"; }
+            finally { connect.Enabled = tests.Enabled = true; }
+        }
+
+        async Task Check()
+        {
+            tests.Enabled = false;
+            try
+            {
+                IdleSeconds();
+                if (profile != null) await api.ProfileInfo();
+                if (profile == null || profile.usb) await Task.Run(() => UsbCheck.Read());
+                summary.Text = "Idle timer OK" + (profile == null || profile.usb ? "   /   USB scan OK" : "   /   USB off") +
+                    (profile != null ? "   /   Server OK" : "   /   Connect to test server") +
+                    (profile != null && profile.sheets > 0 ? (api.SheetsOnline ? "   /   Sheets online" : "   /   Sheets waiting") : "");
+            }
+            catch { summary.Text = "Check failed. Verify PC permissions and server access."; }
+            finally { tests.Enabled = !ending; }
+        }
+
+        async Task ConnectBrowser()
+        {
+            connect.Enabled = false;
+            try
+            {
+                string url = await api.Browser();
+                if (!stopping && !ending) Process.Start(url);
+            }
+            catch { summary.Text = "Sheets connection failed. Try again."; }
+            finally { connect.Enabled = !ending && !stopping; }
         }
 
         async Task Begin()
         {
-            if (running || ending || !start.Enabled) return;
+            if (running || ending || !start.Enabled || profile == null) return;
             running = busy = true;
             sessionMinutes = new int[] { 30, 120, 240, 480 }[duration.SelectedIndex];
-            duration.Enabled = start.Enabled = agree.Enabled = token.Enabled = false;
+            duration.Enabled = start.Enabled = agree.Enabled = connect.Enabled = false;
             stop.Enabled = true;
             status.Text = "Connecting...";
             try
             {
                 IdleSeconds();
-                var secret = token.Text.Trim();
-                token.Clear();
-                await api.Enroll(secret);
+                await api.Start(profile, sessionMinutes);
                 enrolled = true;
                 last = DateTime.UtcNow;
                 elapsed.Start();
-                summary.Text = "PC label   " + api.Label + "   |   Map it in Windows accounts";
                 if (!stopping)
                 {
                     timer.Start();
                     await api.Send(null, false);
                     status.Text = "Reporting";
+                    connect.Text = profile.sheets > 0 ? "Connect Sheets" : "Sheets off";
+                    connect.Enabled = profile.sheets > 0;
                 }
             }
-            catch (Rejected e)
-            {
-                if (enrolled || stopping) Finish(e.Message, "Reporting stopped. Check enrollment with your admin.");
-                else
-                {
-                    running = false;
-                    duration.Enabled = token.Enabled = agree.Enabled = true;
-                    agree.Checked = false;
-                    stop.Enabled = start.Enabled = false;
-                    status.Text = e.Message;
-                    summary.Text = e.Message == "Token not accepted"
-                        ? "Use Copy token on the newest unused token."
-                        : "Check the free seat and single-use token in Settings.";
-                    remaining.Text = "Paste the token again, confirm consent and select Start.";
-                    token.Focus();
-                }
-            }
+            catch (Rejected) { Finish("Session unavailable", "Check active sessions and settings with your admin, then reopen."); }
             catch (Exception)
             {
-                if (!enrolled) Finish("Could not start", "Check the connection and enrollment status before retrying.");
+                if (!enrolled) Finish("Could not start", "Check the connection before retrying.");
                 else Offline();
             }
             finally { busy = false; }
             if (stopping && running) await End();
+        }
+
+        async Task Scan()
+        {
+            scanning = true;
+            try
+            {
+                await usb.Scan(api, () => running && !stopping);
+                usbState = "USB connected";
+            }
+            catch { usbState = "USB unavailable"; }
+            finally { scanning = false; }
         }
 
         void Offline()
@@ -196,6 +285,14 @@ namespace Argus.Attended
                 state = idle > 60 ? "Idle" : "Active";
                 last = now;
             }
+            if (profile.usb && !scanning && elapsed.Elapsed.TotalSeconds >= nextScan)
+            {
+                nextScan = elapsed.Elapsed.TotalSeconds + 4;
+                await Scan();
+                if (stopping || !running) return;
+            }
+            summary.Text = (profile.usb ? usbState : "USB off") + "   /   " +
+                (profile.sheets == 0 ? "Sheets off" : api.SheetsOnline ? "Sheets connected" : "Sheets waiting");
             var batch = queue.Next(now);
             remaining.Text = String.Format("{0:hh\\:mm\\:ss} left   |   Sent {1}   |   Pending {2}   |   Skipped {3}",
                 TimeSpan.FromMinutes(sessionMinutes) - elapsed.Elapsed, sent, queue.Count, queue.Skipped);
@@ -239,6 +336,7 @@ namespace Argus.Attended
             timer.Stop();
             running = false;
             ending = true;
+            connect.Enabled = tests.Enabled = false;
             api.Dispose();
             status.Text = title;
             remaining.Text = message;
@@ -258,15 +356,17 @@ namespace Argus.Attended
                     {
                         if (window.running || window.start.Enabled || window.timer.Enabled) return 2;
                         window.agree.Checked = true;
-                        window.token.Text = "truncated";
                         if (window.start.Enabled) return 7;
                         window.agree.Checked = false;
-                        window.token.Text = new string('a', 43);
+                        window.profile = new Profile();
+                        if (Transport.Challenge(Transport.Proof()).Length != 64) return 8;
+                        if (UsbCheck.Category("USBSTOR", "") != "storage") return 9;
                         if (window.start.Enabled) return 3;
                         window.agree.Checked = true;
                         if (!window.start.Enabled) return 4;
                         window.agree.Checked = false;
                         if (window.start.Enabled) return 5;
+                        if (Assembly.GetExecutingAssembly().GetManifestResourceInfo("bridge.js") == null) return 10;
                         if (IdleSeconds() < 0) return 6;
                     }
                     return 0;

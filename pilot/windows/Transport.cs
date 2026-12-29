@@ -14,12 +14,12 @@ namespace Argus.Attended
         public Rejected(int code) : base("Server refused the request (HTTP " + code + ").") {}
     }
 
-    internal sealed class Transport : IDisposable
+    internal sealed partial class Transport : IDisposable
     {
         readonly JavaScriptSerializer json = new JavaScriptSerializer();
         readonly HttpClient client;
         readonly string session = Guid.NewGuid().ToString();
-        readonly string label = "PILOT-" + Guid.NewGuid().ToString("N").Substring(0, 8);
+        string label = "PILOT-" + Guid.NewGuid().ToString("N").Substring(0, 8);
         string device, key, started;
         public string Label { get { return label; } }
 
@@ -31,19 +31,20 @@ namespace Argus.Attended
             client.MaxResponseContentBufferSize = 16384;
         }
 
-        async Task<string> Post(string path, object payload, bool signed)
+        async Task<string> Post(string path, object payload, bool signed, string bearer = null)
         {
             var bytes = Encoding.UTF8.GetBytes(json.Serialize(payload));
             using (var req = new HttpRequestMessage(HttpMethod.Post, path))
             {
                 req.Content = new ByteArrayContent(bytes);
                 req.Content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
+                if (bearer != null) req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", bearer);
                 if (signed)
                 {
                     string stamp = DateTimeOffset.UtcNow.ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture);
                     req.Headers.Add("X-Timestamp", stamp);
                     req.Headers.Authorization = new AuthenticationHeaderValue("Device",
-                        device + ":" + Protocol.Sign(key, stamp, bytes));
+                        device + ":" + Protocol.Sign(key, stamp, bytes, path));
                 }
                 using (var res = await client.SendAsync(req))
                 {
@@ -58,7 +59,7 @@ namespace Argus.Attended
                         if (error.Contains("Seat limit reached") || error.Trim().Length == 0)
                             throw new Rejected("Check seat and pilot settings");
                     }
-                    if (status != (signed ? 200 : 201)) throw new Rejected(status);
+                    if (status != (path == "/api/agent/enroll" ? 201 : 200)) throw new Rejected(status);
                     return await res.Content.ReadAsStringAsync();
                 }
             }
@@ -84,13 +85,14 @@ namespace Argus.Attended
             started = DateTime.UtcNow.ToString("o");
         }
 
-        public Task Send(Batch batch, bool closing)
+        public async Task Send(Batch batch, bool closing)
         {
-            return Post("/api/agent/events", new {
+            string response = await Post("/api/agent/events", new {
                 session = new { client_session_id = session, sid = label, username = label, domain = "PILOT",
                     started_at = started, ended_at = closing ? DateTime.UtcNow.ToString("o") : null },
                 events = batch == null ? new Interval[0] : batch.Items
             }, true);
+            SheetsOnline = json.Deserialize<Reply>(response).sheets_online;
         }
 
         public void Dispose() { client.Dispose(); key = null; device = null; }

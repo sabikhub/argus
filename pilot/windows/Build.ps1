@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [ValidatePattern('^\d+\.\d+\.\d+\.0$')][string]$Version = '1.0.0.0',
+    [ValidatePattern('^\d+\.\d+\.\d+\.0$')][string]$Version = '1.1.0.0',
     [ValidatePattern('^[0-9a-fA-F]{40}$')][string]$CertificateThumbprint,
     [uri]$UpdateFolder,
     [uri]$TimestampUrl,
@@ -40,11 +40,15 @@ try {
     $sourceFile = Join-Path $dir 'Window.cs'
     (Get-Content -LiteralPath (Join-Path $PSScriptRoot 'Window.cs') -Raw).Replace('AssemblyVersion("1.0.0.0")', ('AssemblyVersion("' + $Version + '")')) |
         Set-Content -LiteralPath $sourceFile -Encoding UTF8
-    $sources = @('Activity.cs','Transport.cs','Checks.cs') | ForEach-Object { Join-Path $PSScriptRoot $_ }
+    $sources = @('Activity.cs','Desktop.cs','Transport.cs','Checks.cs') | ForEach-Object { Join-Path $PSScriptRoot $_ }
     $sources += $sourceFile
     $params = @('/nologo','/target:winexe','/platform:x64','/optimize+','/warnaserror+',
-        '/r:System.Net.Http.dll','/r:System.Web.Extensions.dll','/r:System.Drawing.dll',
+        '/r:System.Security.dll','/r:System.Management.dll','/r:System.Net.Http.dll','/r:System.Web.Extensions.dll','/r:System.Drawing.dll',
         '/r:System.Windows.Forms.dll',"/out:$exe") + $sources
+    foreach ($file in 'manifest.json','check.html','check.js','worker.js','bridge.js','local.mjs','guard.mjs') {
+        $resource = Join-Path $PSScriptRoot ("..\sheets\" + $file)
+        $params += "/resource:$resource,$file"
+    }
     Invoke-CheckedTool $compiler $params
     $report.build = 'passed'
     @'

@@ -49,13 +49,25 @@ async function setupProtection() {
   byId("running").hidden = !active;
   byId("protect").disabled = false;
   feedback.textContent = active ? "Protection active in this tab." : "Get a code from Protection in the admin dashboard.";
+  const {desktop} = await chrome.storage.session.get("desktop");
+  if (!active && desktop && desktop.expires > Date.now()) {
+    byId("code").value = desktop.code;
+    byId("code").parentElement.hidden = true;
+    feedback.textContent = "Connected to " + desktop.company + " / " + desktop.label +
+      ". Check this matches the Windows app before starting.";
+  } else if (desktop && desktop.expires <= Date.now()) {
+    await chrome.storage.session.remove("desktop");
+  }
   byId("protect").onclick = async () => {
     const code = byId("code").value.trim();
     if (!/^[\w-]{43}$/.test(code)) return feedback.textContent = "Check the PC code.";
     byId("protect").disabled = true;
     try {
       const policy = await chrome.runtime.sendMessage({code,body:{action:"policy"}});
-      if (!policy || policy.error) return feedback.textContent = "Check the connection and code expiry.";
+      if (!policy || policy.error) {
+        byId("code").parentElement.hidden = false;
+        return feedback.textContent = "Reconnect Sheets from the Windows app or check your PC code.";
+      }
       if (policy.seconds > 1800 && !window.confirm("Protect this Sheet for up to " +
           Math.ceil(policy.seconds / 60) + " minutes? You can stop at any time.")) return;
       const state = await run("start",{policy,code});
