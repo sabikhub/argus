@@ -11,7 +11,7 @@ export function guard({command, policy, code, input}) {
   if (command !== "start" || !policy?.sheets.includes(source) || policy.seconds < 1)
     return "This Sheet is outside the policy or the code expired.";
   old?.stop();
-  const end = Date.now() + Math.min(policy.seconds, 1800) * 1000;
+  const end = Date.now() + Math.min(policy.seconds, 28800) * 1000;
   const box = document.createElement("div");
   box.style.cssText = "position:fixed;bottom:12px;left:12px;max-width:390px;background:#143650;color:white;padding:12px;border-radius:8px;z-index:2147483647;font:14px/1.45 system-ui";
   const status = document.createElement("div");

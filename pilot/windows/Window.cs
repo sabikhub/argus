@@ -29,6 +29,8 @@ namespace Argus.Attended
 
         readonly TextBox token = new TextBox();
         readonly CheckBox agree = new CheckBox();
+        readonly ComboBox duration = new ComboBox();
+        int sessionMinutes = 30;
         readonly Button start = new Button(), stop = new Button();
         readonly Timer timer = new Timer { Interval = 500 };
         readonly Stopwatch elapsed = new Stopwatch();
@@ -73,8 +75,15 @@ namespace Argus.Attended
             MaximizeBox = MinimizeBox = false;
             Line("ARGUS    /    ATTENDED SESSION", 21, 24, 10, true).ForeColor = Teal;
             status = Line("Ready to begin", 48, 44, 19, true);
-            Line("For up to 30 minutes, this app sends a random PC label, timestamps and estimated active or idle time to argus.nexityservices.com. Your admin can link the label to you. No screen contents, typed text, URLs or app names are sent.", 98, 94, 10, false);
+            Line("For the selected duration, this app sends a random PC label, timestamps and estimated active or idle time to argus.nexityservices.com. Your admin can link the label to you. No screen contents, typed text, URLs or app names are sent.", 98, 94, 10, false);
             Line("Single-use enrollment token", 197, 23, 10, true);
+            duration.SetBounds(365, 187, 150, 28);
+            duration.DropDownStyle = ComboBoxStyle.DropDownList;
+            duration.AccessibleName = "Session duration";
+            duration.Items.AddRange(new object[] { "30 minutes", "2 hours", "4 hours", "8 hours" });
+            duration.SelectedIndex = 0;
+            duration.SelectedIndexChanged += delegate { agree.Checked = false; };
+            Controls.Add(duration);
             token.SetBounds(27, 224, 488, 30);
             token.UseSystemPasswordChar = true;
             token.MaxLength = 256;
@@ -119,7 +128,8 @@ namespace Argus.Attended
         {
             if (running || ending || !start.Enabled) return;
             running = busy = true;
-            start.Enabled = agree.Enabled = token.Enabled = false;
+            sessionMinutes = new int[] { 30, 120, 240, 480 }[duration.SelectedIndex];
+            duration.Enabled = start.Enabled = agree.Enabled = token.Enabled = false;
             stop.Enabled = true;
             status.Text = "Connecting...";
             try
@@ -145,7 +155,7 @@ namespace Argus.Attended
                 else
                 {
                     running = false;
-                    token.Enabled = agree.Enabled = true;
+                    duration.Enabled = token.Enabled = agree.Enabled = true;
                     agree.Checked = false;
                     stop.Enabled = start.Enabled = false;
                     status.Text = e.Message;
@@ -174,7 +184,7 @@ namespace Argus.Attended
         async Task Tick()
         {
             if (stopping || !running || !enrolled) return;
-            if (elapsed.Elapsed.TotalMinutes >= 30) { RequestStop(); return; }
+            if (elapsed.Elapsed.TotalMinutes >= sessionMinutes) { RequestStop(); return; }
             var now = DateTime.UtcNow;
             if (now < last) { RequestStop(); return; }
             if ((now - last).TotalSeconds >= 10)
@@ -187,8 +197,8 @@ namespace Argus.Attended
                 last = now;
             }
             var batch = queue.Next(now);
-            remaining.Text = String.Format("{0:mm\\:ss} left   |   Sent {1}   |   Pending {2}   |   Skipped {3}",
-                TimeSpan.FromMinutes(30) - elapsed.Elapsed, sent, queue.Count, queue.Skipped);
+            remaining.Text = String.Format("{0:hh\\:mm\\:ss} left   |   Sent {1}   |   Pending {2}   |   Skipped {3}",
+                TimeSpan.FromMinutes(sessionMinutes) - elapsed.Elapsed, sent, queue.Count, queue.Skipped);
             if (busy || batch == null || elapsed.Elapsed.TotalSeconds < retryAt) return;
             busy = true;
             try

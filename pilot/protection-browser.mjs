@@ -63,6 +63,11 @@ try {
   assert.equal((await reports()).at(-1).action,"copy");
   await page.clock.fastForward(61000);
   assert.equal(await page.evaluate(guard,{command:"status"}),false);
+  await start({seconds:28800});
+  await page.clock.fastForward(3600000);
+  assert.equal(await page.evaluate(guard,{command:"status"}),true);
+  await page.clock.fastForward(25200001);
+  assert.equal(await page.evaluate(guard,{command:"status"}),false);
   await start({seconds:120});
   await page.clock.fastForward(31000);
   assert.deepEqual((await reports()).at(-1),{action:"sheets_status"});

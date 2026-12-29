@@ -107,15 +107,16 @@ if ($Mode -in 'BlockWrites','UndoBlock') {
     return
 }
 
-Write-Host 'Argus USB check. For up to 30 minutes the admin receives USB categories and connection changes.'
+Write-Host 'Argus USB check. For the protection code duration (up to eight hours) the admin receives USB categories and connection changes.'
 Write-Host 'No device IDs, filenames or file contents are sent. Press Q to stop. Enter a PC code to participate.'
 $secret = Read-Host 'Private PC code' -AsSecureString
 $code = [System.Net.NetworkCredential]::new('', $secret).Password.Trim()
 try {
     if ($code -notmatch '^[A-Za-z0-9_-]{43}$') { throw 'Invalid code format.' }
     $session = Invoke-ArgusReport @{ action = 'usb_status' }
-    $until = [DateTime]::UtcNow.AddSeconds([Math]::Min(1800,[int]$session.seconds))
-    Write-Host "Checking $($session.label). Press Q to finish."
+    $until = [DateTime]::UtcNow.AddSeconds([Math]::Min(28800,[int]$session.seconds))
+    Write-Host "Checking $($session.label) until $($until.ToLocalTime().ToString('t')). Press Q to finish."
+    if ($session.seconds -gt 1800 -and (Read-Host 'Extended USB check. Type START to continue') -cne 'START') { return }
     $previous = $null
     $pending = [Collections.Queue]::new()
     $heartbeat = [DateTime]::UtcNow.AddSeconds(30)
@@ -124,6 +125,10 @@ try {
         $current = Get-ArgusUsbSnapshot
         foreach ($item in @(Compare-ArgusUsb $previous $current)) {
             Write-Host "$(Get-Date -Format T) $($item.action) $($item.source)"
+            if ($pending.Count -ge 1000) {
+                Write-Warning 'USB retry limit reached. Oldest pending change discarded.'
+                $null = $pending.Dequeue()
+            }
             $pending.Enqueue($item)
         }
         $previous = $current

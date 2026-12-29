@@ -27,13 +27,13 @@ accounts. No previous token or credentials are stored. The server accepts
 the pilot protocol identifier 0.1.0-pilot. The title bar shows the app build.
 
 After 60 seconds without input the next ten-second sample shows idle.
-A network failure keeps up to 24 batches for four minutes in memory.
+A network failure keeps up to 360 batches for one hour in memory.
 Reconnect within this window to retry with the original event IDs. Enrollment
 itself is never automatically repeated. Stop halts sampling and attempts
 one closing message. An in-flight request may finish. Unsent batches and
 the partial final ten-second interval are not sent after stopping.
 If closure is unconfirmed, revoke the label on the dashboard. The timer
-ends automatically after 30 minutes. Revoke after every session.
+defaults to 30 minutes and ends at the selected duration (up to eight hours). Revoke after every session.
 
 ## Signed release and updates
 

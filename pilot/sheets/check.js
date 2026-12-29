@@ -56,6 +56,8 @@ async function setupProtection() {
     try {
       const policy = await chrome.runtime.sendMessage({code,body:{action:"policy"}});
       if (!policy || policy.error) return feedback.textContent = "Check the connection and code expiry.";
+      if (policy.seconds > 1800 && !window.confirm("Protect this Sheet for up to " +
+          Math.ceil(policy.seconds / 60) + " minutes? You can stop at any time.")) return;
       const state = await run("start",{policy,code});
       if (state === "Started") window.close();
       else feedback.textContent = state;

@@ -10,7 +10,7 @@ participant. Create one private code per PC and use it for both checks.
 
 Anyone with the code can submit reports for that label and read the policy
 until expiry or revocation. This is an assigned label, not identity verification.
-Codes expire after 30 minutes. Lists are snapshots. Revoke and start a new
+Codes expire after the chosen interval (30 minutes to eight hours). Lists are snapshots. Revoke and start a new
 check to change them. Keep the code out of messages, screenshots and logs.
 
 ## One Windows run
@@ -79,4 +79,4 @@ It cannot control other tabs, downloads, screenshots, embedded frames, custom
 clipboard APIs or existing clipboard data. It does not inspect the clipboard
 or destination. Reports retry in memory with a maximum of 100 queued browser
 events and 1,000 accepted events per session. Pending events can be lost on
-stop or navigation. No Google API, WhatsApp inspection or email delivery.
+stop or navigation. The extension does not call Google APIs. [Selected Sheet checks](google/README.md) are separate. There is no WhatsApp inspection or email delivery.

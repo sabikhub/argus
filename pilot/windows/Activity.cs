@@ -38,8 +38,8 @@ namespace Argus.Attended
         }
     }
 
-    // Keep only this session's most recent four minutes in RAM. The API rejects
-    // intervals older than five minutes. Retry the same IDs until acknowledged.
+    // Keep only this session's most recent hour in RAM. The API rejects
+    // intervals older than 65 minutes. Retry the same IDs until acknowledged.
     public sealed class Pending
     {
         readonly Queue<Batch> queue = new Queue<Batch>();
@@ -52,12 +52,12 @@ namespace Argus.Attended
                 Skipped++;
                 return;
             }
-            if (queue.Count == 24) { queue.Dequeue(); Skipped++; }
+            if (queue.Count == 360) { queue.Dequeue(); Skipped++; }
             queue.Enqueue(new Batch(start, end, secondsIdle));
         }
         public Batch Next(DateTime now)
         {
-            while (queue.Count > 0 && (now - queue.Peek().Begin).TotalSeconds > 240)
+            while (queue.Count > 0 && (now - queue.Peek().Begin).TotalSeconds > 3600)
             {
                 queue.Dequeue();
                 Skipped++;
@@ -97,11 +97,11 @@ namespace Argus.Attended
             q.Accept(sent);
             q.Accept(sent);
             if (q.Count != 1 || q.Next(start.AddSeconds(90)).Items[0].idle) throw new Exception("Recovery");
-            if (q.Next(start.AddSeconds(251)) != null || q.Skipped != 1) throw new Exception("Expiry");
+            if (q.Next(start.AddSeconds(3611)) != null || q.Skipped != 1) throw new Exception("Expiry");
             q.Add(start, start.AddHours(1), 0);
             if (q.Count != 0 || q.Skipped != 2) throw new Exception("Suspend");
-            for (int i = 0; i < 26; i++) q.Add(start, start.AddSeconds(10), 90);
-            if (q.Count != 24 || q.Skipped != 4 || !q.Next(start).Items[0].idle) throw new Exception("Queue limit");
+            for (int i = 0; i < 362; i++) q.Add(start, start.AddSeconds(10), 90);
+            if (q.Count != 360 || q.Skipped != 4 || !q.Next(start).Items[0].idle) throw new Exception("Queue limit");
             if (Sign("pilot-test", "1700000000", Encoding.UTF8.GetBytes("{}")) !=
                 "161865ea96d38ecdb5b7ef791884bef5d279a81b6400f93eaf04c8fea8bf9d3b") throw new Exception("Signing");
         }

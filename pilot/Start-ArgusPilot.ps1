@@ -2,7 +2,7 @@
 [CmdletBinding()]
 param(
     [Uri]$Server,
-    [ValidateRange(2,30)][int]$Minutes = 10,
+    [ValidateRange(2,480)][int]$Minutes = 10,
     [switch]$Preview,
     [switch]$SelfTest
 )
@@ -54,10 +54,10 @@ function Send-ArgusBatch([object[]]$Intervals) {
     $null = Invoke-RestMethod -Uri "$origin/api/agent/events" -Method Post -Body $bytes -Headers $headers -ContentType 'application/json' -MaximumRedirection 0 -TimeoutSec 8
 }
 
-# Bound replay to this console session and stay inside the server's five-minute window.
+# Bound replay to this console session and stay inside the server's 65-minute replay window.
 function Add-PilotBatch([Collections.Queue]$Queue, [datetime]$At, [object[]]$Items) {
     $removed = 0
-    while ($Queue.Count -and ($Queue.Count -ge 24 -or ($At - $Queue.Peek().At).TotalSeconds -gt 240)) {
+    while ($Queue.Count -and ($Queue.Count -ge 360 -or ($At - $Queue.Peek().At).TotalSeconds -gt 3600)) {
         $null = $Queue.Dequeue()
         $removed++
     }
@@ -121,9 +121,9 @@ if ($SelfTest) {
     $simulateOutage = $false
     Send-PilotPending $queue
     if ($queue.Count -or $attempts.Count -ne 3 -or $attempts[1] -ne $attempts[2]) { throw 'Retry failed' }
-    for ($i = 0; $i -lt 25; $i++) { $removed = Add-PilotBatch $queue $start $events }
-    if ($queue.Count -ne 24 -or $removed -ne 1) { throw 'Queue capacity' }
-    if ((Add-PilotBatch $queue $start.AddSeconds(241) $events) -ne 24) { throw 'Queue expiry' }
+    for ($i = 0; $i -lt 361; $i++) { $removed = Add-PilotBatch $queue $start $events }
+    if ($queue.Count -ne 360 -or $removed -ne 1) { throw 'Queue capacity' }
+    if ((Add-PilotBatch $queue $start.AddSeconds(3601) $events) -ne 360) { throw 'Queue expiry' }
     Write-Host 'Offline pilot checks passed. No live reporting or Windows APIs were used.'
     return
 }
@@ -144,7 +144,7 @@ if ($Preview) {
     Write-Host "ARGUS PILOT | $origin | Up to $Minutes minutes"
     Write-Host 'This sends a random pilot PC label, version, times and estimated active/idle intervals to your organization.'
     Write-Host 'No screen contents, input text, real account names, URLs or application names are sent.'
-    Write-Host 'If offline, up to four minutes of activity will retry in memory until you stop.'
+    Write-Host 'If offline, up to one hour of activity will retry in memory until you stop.'
     Write-Host 'One temporary enrolment seat is used. Keep this console open and visible. Press Q to finish.'
 }
 if ((Read-Host 'Type START to participate') -cne 'START') { return }
