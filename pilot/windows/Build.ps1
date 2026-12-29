@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [ValidatePattern('^\d+\.\d+\.\d+\.0$')][string]$Version = '1.1.0.0',
+    [ValidatePattern('^\d+\.\d+\.\d+\.0$')][string]$Version = '1.1.1.0',
     [ValidatePattern('^[0-9a-fA-F]{40}$')][string]$CertificateThumbprint,
     [uri]$UpdateFolder,
     [uri]$TimestampUrl,
@@ -60,6 +60,12 @@ try {
     $check = Start-Process -FilePath $exe -ArgumentList '--self-test' -PassThru
     if (!$check.WaitForExit(30000)) { $check.Kill(); throw 'Self-test timed out.' }
     if ($check.ExitCode -ne 0) { throw "Self-test failed ($($check.ExitCode))." }
+    # Verify the exact single-file download with no sidecar configuration.
+    $portable = Join-Path $dir 'Standalone.exe'
+    Copy-Item -LiteralPath $exe -Destination $portable
+    $single = Start-Process -FilePath $portable -ArgumentList '--self-test' -PassThru
+    if (!$single.WaitForExit(30000)) { $single.Kill(); throw 'Standalone self-test timed out.' }
+    if ($single.ExitCode -ne 0) { throw 'Standalone self-test failed.' }
     $report.selfTest = 'passed'
     $kits = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10\bin'
     $sdk = Get-ChildItem -Path "$kits\10.*\x64\makeappx.exe" -ErrorAction SilentlyContinue |

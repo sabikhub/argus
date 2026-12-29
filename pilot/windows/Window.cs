@@ -8,6 +8,7 @@ using System.Threading.Tasks;
 using System.Windows.Forms;
 using System.Reflection;
 
+[assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.8")]
 [assembly: AssemblyTitle("Argus Attended")]
 [assembly: AssemblyCompany("Nexity")]
 [assembly: AssemblyProduct("Argus Attended")]
@@ -197,6 +198,8 @@ namespace Argus.Attended
             {
                 IdleSeconds();
                 if (profile != null) await api.ProfileInfo();
+                if (Assembly.GetExecutingAssembly().GetManifestResourceInfo("bridge.js") == null)
+                    throw new InvalidDataException();
                 if (profile == null || profile.usb) await Task.Run(() => UsbCheck.Read());
                 summary.Text = "Idle timer OK" + (profile == null || profile.usb ? "   /   USB scan OK" : "   /   USB off") +
                     (profile != null ? "   /   Server OK" : "   /   Connect to test server") +
@@ -291,7 +294,7 @@ namespace Argus.Attended
                 await Scan();
                 if (stopping || !running) return;
             }
-            summary.Text = (profile.usb ? usbState : "USB off") + "   /   " +
+            if (tests.Enabled) summary.Text = (profile.usb ? usbState : "USB off") + "   /   " +
                 (profile.sheets == 0 ? "Sheets off" : api.SheetsOnline ? "Sheets connected" : "Sheets waiting");
             var batch = queue.Next(now);
             remaining.Text = String.Format("{0:hh\\:mm\\:ss} left   |   Sent {1}   |   Pending {2}   |   Skipped {3}",
@@ -347,6 +350,8 @@ namespace Argus.Attended
         [STAThread]
         static int Main(string[] args)
         {
+            // Standalone downloads have no .exe.config. Use Windows TLS defaults.
+            System.Net.ServicePointManager.SecurityProtocol = System.Net.SecurityProtocolType.SystemDefault;
             if (args.Length == 1 && args[0] == "--self-test")
             {
                 try
