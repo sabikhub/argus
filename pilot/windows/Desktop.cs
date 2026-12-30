@@ -16,6 +16,7 @@ namespace Argus.Attended
         public int sheets { get; set; }
         public bool block { get; set; }
         public bool usb { get; set; }
+        public int minutes { get; set; }
     }
 
     public sealed class Reply
@@ -62,30 +63,31 @@ namespace Argus.Attended
             byte[] bytes = ProtectedData.Unprotect(File.ReadAllBytes(Storage), null, DataProtectionScope.CurrentUser);
             Identify(json.Deserialize<Reply>(Encoding.UTF8.GetString(bytes)));
         }
-        public void Forget()
-        {
-            File.Delete(Storage);
-            key = device = null;
-        }
         public async Task<bool> Claim(string proof)
         {
             string result = await Post("/api/pilot/claim", new { proof = proof }, false);
             var identity = json.Deserialize<Reply>(result);
             if (identity.waiting) return false;
-            Identify(identity);
             Directory.CreateDirectory(Path.GetDirectoryName(Storage));
-            File.WriteAllBytes(Storage, ProtectedData.Protect(Encoding.UTF8.GetBytes(result), null,
+            var temp = Storage + "." + Guid.NewGuid().ToString("N");
+            File.WriteAllBytes(temp, ProtectedData.Protect(Encoding.UTF8.GetBytes(result), null,
                 DataProtectionScope.CurrentUser));
+            if (File.Exists(Storage)) File.Replace(temp, Storage, null);
+            else File.Move(temp, Storage);
+            Identify(identity);
             return true;
         }
         public async Task<Profile> ProfileInfo()
         {
-            return json.Deserialize<Profile>(await Post(Route, new { action = "profile" }, true));
+            var p = json.Deserialize<Profile>(await Post(Route, new { action = "profile", version = "1.2.0" }, true));
+            if (p.label != label || (p.minutes != 30 && p.minutes != 120 && p.minutes != 240 && p.minutes != 480))
+                throw new Rejected("Check the PC assignment and app version.");
+            return p;
         }
-        public async Task Start(Profile profile, int minutes)
+        public async Task Start(Profile profile)
         {
             var result = await Post(Route, new { action = "start", profile = profile,
-                session = session, minutes = minutes }, true);
+                session = session, minutes = profile.minutes }, true);
             code = json.Deserialize<Reply>(result).code;
             if (!ValidToken(code)) throw new InvalidDataException();
             started = DateTime.UtcNow.ToString("o");

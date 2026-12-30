@@ -50,6 +50,13 @@ namespace Argus.Attended
                 {
                     int status = (int)res.StatusCode;
                     if (status == 408 || status == 429 || status >= 500) throw new HttpRequestException();
+                    if (signed && status == 409 && path == "/api/pilot/desktop")
+                    {
+                        string error = await res.Content.ReadAsStringAsync();
+                        if (error.Contains("already_running"))
+                            throw new Rejected("This PC already has an open session. Check the taskbar or tray. An admin can end a stale session in Protection.");
+                        throw new Rejected("Settings changed. Return to start to load the current policy.");
+                    }
                     if (!signed && status == 403)
                     {
                         // Never echo server bodies or any part of a participant's token.

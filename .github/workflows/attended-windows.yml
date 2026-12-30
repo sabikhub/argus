@@ -22,7 +22,17 @@ jobs:
         run: .\pilot\Start-PilotPC1.ps1 -SelfTest
       - name: Compile, test and validate unsigned MSIX
         shell: powershell
+        env:
+          ARGUS_UI_TEST_OUTPUT: ${{ runner.temp }}\ArgusUI
         run: .\pilot\windows\Build.ps1 -RequirePackage
+      - name: Retain offline window previews
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ArgusUI
+          path: ${{ runner.temp }}/ArgusUI
+          if-no-files-found: warn
+          retention-days: 3
       - name: Retain checked internal executable
         uses: actions/upload-artifact@v4
         with:
