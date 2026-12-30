@@ -7,23 +7,28 @@
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
       <span class="visually-hidden">{% translate "Menu" %}</span>
     </button>
-    <a class="brand" href="{% url 'dashboard:overview' %}"><span class="brand-mark" aria-hidden="true">A</span>Argus</a>
+    <a class="brand" href="{% url 'dashboard:overview' %}">{% include "dashboard/partials/brand.html" %}</a>
     <span class="company">{{ request.company.name }}</span>
   </header>
   <button class="scrim" type="button" data-nav-close tabindex="-1" aria-hidden="true"></button>
   <aside class="sidebar" id="sidebar">
-    <a class="brand" href="{% url 'dashboard:overview' %}"><span class="brand-mark" aria-hidden="true">A</span>Argus</a>
+    <a class="brand" href="{% url 'dashboard:overview' %}">{% include "dashboard/partials/brand.html" %}</a>
+    <div class="workspace">{{ request.company.name }}</div>
     <nav class="nav" aria-label="{% translate 'Main' %}">
-      <a href="{% url 'dashboard:overview' %}"{% if nav == "overview" %} aria-current="page"{% endif %}>{% translate "Overview" %}</a>
-      <a href="{% url 'dashboard:employees' %}"{% if nav == "employees" %} aria-current="page"{% endif %}>{% translate "Employees" %}</a>
-      <a href="{% url 'dashboard:search' %}"{% if nav == "search" %} aria-current="page"{% endif %}>{% translate "Search" %}</a>
-      <a href="{% url 'dashboard:alerts' %}"{% if nav == "alerts" %} aria-current="page"{% endif %}>{% translate "Alerts" %}{% include "dashboard/partials/nav_open_alerts.html" with oob=False %}</a>
-      <a href="{% url 'dashboard:reports' %}"{% if nav == "reports" %} aria-current="page"{% endif %}>{% translate "Reports" %}</a>
-      {% if request.user.role != "manager" %}<a href="{% url 'dashboard:settings' %}"{% if nav == "settings" %} aria-current="page"{% endif %}>{% translate "Settings" %}</a>{% endif %}
-      {% if request.user.role == "super_admin" %}<a href="{% url 'dashboard:superadmin' %}"{% if nav == "superadmin" %} aria-current="page"{% endif %}>{% translate "Admin console" %}</a>{% endif %}
+      <div class="nav-item">{% include "dashboard/partials/icon.html" with icon="overview" %}<a href="{% url 'dashboard:overview' %}"{% if nav == "overview" %} aria-current="page"{% endif %}>{% translate "Overview" %}</a></div>
+      <div class="nav-item">{% include "dashboard/partials/icon.html" with icon="employees" %}<a href="{% url 'dashboard:employees' %}"{% if nav == "employees" %} aria-current="page"{% endif %}>{% translate "Employees" %}</a></div>
+      <div class="nav-item">{% include "dashboard/partials/icon.html" with icon="search" %}<a href="{% url 'dashboard:search' %}"{% if nav == "search" %} aria-current="page"{% endif %}>{% translate "Search" %}</a></div>
+      <div class="nav-item">{% include "dashboard/partials/icon.html" with icon="alerts" %}<a href="{% url 'dashboard:alerts' %}"{% if nav == "alerts" %} aria-current="page"{% endif %}>{% translate "Alerts" %}{% include "dashboard/partials/nav_open_alerts.html" with oob=False %}</a></div>
+      <div class="nav-item">{% include "dashboard/partials/icon.html" with icon="reports" %}<a href="{% url 'dashboard:reports' %}"{% if nav == "reports" %} aria-current="page"{% endif %}>{% translate "Reports" %}</a></div>
+      {% if request.user.role != "manager" %}<div class="nav-item">{% include "dashboard/partials/icon.html" with icon="settings" %}<a href="{% url 'dashboard:settings' %}"{% if nav == "settings" %} aria-current="page"{% endif %}>{% translate "Settings" %}</a></div>{% endif %}
+      {% if request.user.role == "super_admin" %}<div class="nav-item">{% include "dashboard/partials/icon.html" with icon="superadmin" %}<a href="{% url 'dashboard:superadmin' %}"{% if nav == "superadmin" %} aria-current="page"{% endif %}>{% translate "Admin console" %}</a></div>{% endif %}
     </nav>
-    <div class="account">
-      <span class="who">{{ request.user.email }}<br><span class="muted">{{ request.user.get_role_display }}</span></span>
+    <details class="account"{% if nav == "account" %} open{% endif %}>
+      <summary>
+        <span class="avatar" aria-hidden="true">{{ request.user.email|first|upper }}</span>
+        <span class="who"><span title="{{ request.user.email }}">{{ request.user.email }}</span><span class="muted">{{ request.user.get_role_display }}</span></span>
+        {% include "dashboard/partials/icon.html" with icon="down" %}
+      </summary>
       <a href="{% url 'dashboard:account_password' %}"{% if nav == "account" %} aria-current="page"{% endif %}>{% translate "Change password" %}</a>
       {% if not request.user.otp_enabled %}
       <a href="{% url 'dashboard:otp_setup' %}">{% translate "Turn on two-factor sign-in" %}</a>
@@ -35,7 +40,7 @@
         {% csrf_token %}
         <button class="btn btn-block" type="submit">{% translate "Sign out" %}</button>
       </form>
-    </div>
+    </details>
   </aside>
   <main class="main" id="main">
     {% if messages %}

@@ -1,34 +1,72 @@
 {% load i18n argus_tags %}
-<section class="section" aria-labelledby="h-today">
-  <h2 id="h-today">{% translate "Today" %}</h2>
-  <div class="stats">
-    <div class="card stat"><span class="label"><span class="swatch cat-productive" aria-hidden="true"></span>{% translate "Productive" %}</span><span class="value">{{ totals.productive_s|hm }}</span></div>
-    <div class="card stat"><span class="label"><span class="swatch cat-unproductive" aria-hidden="true"></span>{% translate "Unproductive" %}</span><span class="value">{{ totals.unproductive_s|hm }}</span></div>
-    <div class="card stat"><span class="label"><span class="swatch cat-neutral" aria-hidden="true"></span>{% translate "Neutral" %}</span><span class="value">{{ totals.neutral_s|hm }}</span></div>
-    <div class="card stat"><span class="label"><span class="swatch cat-idle" aria-hidden="true"></span>{% translate "Idle" %}</span><span class="value">{{ totals.idle_s|hm }}</span></div>
+<section class="section" aria-labelledby="team-heading">
+  <h2 class="visually-hidden" id="team-heading">{% translate "Team at a glance" %}</h2>
+  <div class="stats metrics">
+    <a class="card stat" href="{% url 'dashboard:employees' %}">
+      <span class="label"><span class="metric-icon">{% include "dashboard/partials/icon.html" with icon="employees" %}</span>{% translate "Connected employees" %}</span>
+      <span class="value">{{ snapshot.connected }}<small> / {{ snapshot.people }}</small></span>
+      <span class="muted">{{ snapshot.offline }} {% translate "offline" %}</span>
+    </a>
+    <div class="card stat">
+      <span class="label"><span class="metric-icon">{% include "dashboard/partials/icon.html" with icon="pulse" %}</span>{% translate "Active recently" %}</span>
+      <span class="value">{{ snapshot.active }}</span>
+      <span class="muted">{{ snapshot.idle }} {% translate "idle" %} · {{ snapshot.away }} {% translate "no recent data" %}</span>
+    </div>
+    <div class="card stat">
+      <span class="label"><span class="metric-icon">{% include "dashboard/partials/icon.html" with icon="time" %}</span>{% translate "Productive time today" %}</span>
+      <span class="value">{% if snapshot.productive_pct != None %}{{ snapshot.productive_pct }}%{% else %}—{% endif %}</span>
+      <span class="muted">{% translate "Share of active time" %}</span>
+    </div>
+    <a class="card stat" href="{% url 'dashboard:alerts' %}?ack=no">
+      <span class="label"><span class="metric-icon">{% include "dashboard/partials/icon.html" with icon="alerts" %}</span>{% translate "Open alerts" %}</span>
+      <span class="value">{{ nav_open_alerts }}</span>
+      <span class="muted">{% translate "Review alerts" %} ›</span>
+    </a>
   </div>
 </section>
-
-<section class="section" aria-labelledby="h-now">
-  <h2 id="h-now">{% translate "Right now" %}</h2>
-  {% if tiles %}
-  <ul class="tiles">
-    {% for p in tiles %}
-    <li>
-      <a class="card tile" href="{% url 'dashboard:employee_timeline' p.employee.pk %}">
-        <span class="name"><span class="dot dot-{{ p.status }}" aria-hidden="true"></span>{{ p.employee.name }}</span>
-        <span class="muted">{{ p.status_label }}</span>
-        <span class="now" title="{{ p.app }}{% if p.title %} — {{ p.title }}{% endif %}">
-          {% if p.app %}{{ p.app }}{% if p.title %} — {{ p.title }}{% endif %}{% else %}{% translate "No recent activity" %}{% endif %}
-        </span>
-      </a>
-    </li>
-    {% endfor %}
-  </ul>
-  {% else %}
-  <p class="empty">{% translate "No employees to show." %}</p>
-  {% endif %}
-</section>
+<div class="grid section summary-grid">
+  <section class="card" aria-labelledby="h-today">
+    <h2 id="h-today">{% translate "Time breakdown today" %}</h2>
+    {% with active=totals.productive_s|add:totals.unproductive_s|add:totals.neutral_s %}
+    {% with total=active|add:totals.idle_s %}
+    <div class="breakdown">
+      <div class="ring"{% if total %} style="--p: {% widthratio totals.productive_s total 1000 %}; --u: {% widthratio totals.productive_s|add:totals.unproductive_s total 1000 %}; --n: {% widthratio active total 1000 %}"{% endif %}>
+        <span><strong>{{ total|hm }}</strong>{% translate "Total time" %}</span>
+      </div>
+      <dl class="legend">
+        <dt class="cat-productive">{% translate "Productive" %}</dt><dd>{{ totals.productive_s|hm }}</dd>
+        <dt class="cat-unproductive">{% translate "Unproductive" %}</dt><dd>{{ totals.unproductive_s|hm }}</dd>
+        <dt class="cat-neutral">{% translate "Neutral" %}</dt><dd>{{ totals.neutral_s|hm }}</dd>
+        <dt class="cat-idle">{% translate "Idle" %}</dt><dd>{{ totals.idle_s|hm }}</dd>
+      </dl>
+    </div>
+    {% endwith %}
+    {% endwith %}
+  </section>
+  <section class="card" aria-labelledby="h-now">
+    <div class="panel-head">
+      <h2 id="h-now">{% translate "Right now" %}</h2>
+      <a href="{% url 'dashboard:employees' %}">{% translate "All employees" %} {% include "dashboard/partials/icon.html" with icon="next" %}</a>
+    </div>
+    <ul class="roster">
+      {% for p in tiles %}
+      <li>
+        <a href="{% url 'dashboard:employee_timeline' p.employee.pk %}">
+          <span class="avatar" aria-hidden="true">{{ p.employee.name|first|upper }}</span>
+          <span class="person">{{ p.employee.name }}
+            <span class="now" title="{{ p.app }}{% if p.title %} — {{ p.title }}{% endif %}">
+              {% if p.app %}{{ p.app }}{% if p.title %} — {{ p.title }}{% endif %}{% else %}{% translate "No recent activity" %}{% endif %}
+            </span>
+          </span>
+          <span class="presence"><span class="dot dot-{{ p.status }}" aria-hidden="true"></span>{{ p.status_label }}</span>
+        </a>
+      </li>
+      {% empty %}
+      <li class="empty">{% translate "No employees to show." %}</li>
+      {% endfor %}
+    </ul>
+  </section>
+</div>
 
 <div class="grid grid-2 section">
   <section class="card" aria-labelledby="h-apps">

@@ -116,6 +116,20 @@
       });
     }
   });
+  // Keep the roster in place when the overview refreshes.
+  var overview = document.getElementById("overview-live");
+  if (overview) {
+    var rosterScroll = 0;
+    overview.addEventListener("htmx:beforeSwap", function () {
+      var roster = overview.querySelector(".roster");
+      rosterScroll = roster ? roster.scrollTop : 0;
+    });
+    overview.addEventListener("htmx:afterSwap", function () {
+      var roster = overview.querySelector(".roster");
+      if (roster) roster.scrollTop = rosterScroll;
+    });
+  }
+
   // Forms with data-confirm (deleting an alert rule) ask first. Without JS they submit directly.
   document.addEventListener("submit", function (event) {
     var question = event.target.getAttribute && event.target.getAttribute("data-confirm");
