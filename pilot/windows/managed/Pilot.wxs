@@ -21,19 +21,20 @@
         <Directory Id="PILOTROOT" Name="{6ADA0D1C-3393-4807-B174-DB2A896D0819}">
           <Directory Id="PILOTDIR" Name="Pilot">
             <Component Id="PilotService" Guid="1F0C9160-6A6B-4DDE-A706-4C22A2D1B10C" Win64="yes">
-              <File Id="Program" KeyPath="yes" Source="out\ArgusPilot.exe"/>
+              <File Id="Program" KeyPath="yes" Source="out\ArgusPilot.exe">
+                <Shortcut Id="StartMenu" Directory="ProgramMenuFolder" Name="Argus Pilot" Advertise="yes" WorkingDirectory="PILOTDIR" Icon="Shield.ico"/>
+                <Shortcut Id="StartAtSignIn" Directory="StartupFolder" Name="Argus Pilot" Advertise="yes" WorkingDirectory="PILOTDIR" Icon="Shield.ico"/>
+              </File>
               <ServiceInstall Id="InstallService" Name="ArgusPilot" DisplayName="Argus Pilot (Nexity)"
                 Description="Nexity Argus Pilot. Reports approved time-limited activity and optional USB checks while the visible status app runs."
                 Type="ownProcess" Start="auto" ErrorControl="normal" Account="NT AUTHORITY\LocalService"
                 Arguments="--service" Vital="yes"/>
               <ServiceControl Id="ManageService" Name="ArgusPilot" Start="install" Stop="both" Remove="uninstall" Wait="yes"/>
             </Component>
-            <Component Id="Shortcuts" Guid="237F3874-371E-4096-B05C-95344748B7EE" Win64="yes">
+            <Component Id="Installation" Guid="237F3874-371E-4096-B05C-95344748B7EE" Win64="yes">
               <RegistryValue Root="HKLM" Key="Software\Nexity\ArgusPilot" Name="Installed" Type="string"
                   Value="[Date] [Time] [ProductCode]" KeyPath="yes"/>
               <RemoveRegistryKey Root="HKU" Key="S-1-5-19\Software\Nexity\ArgusPilot" Action="removeOnUninstall"/>
-              <Shortcut Id="StartMenu" Directory="ProgramMenuFolder" Name="Argus Pilot" Target="[#Program]" WorkingDirectory="PILOTDIR" Icon="Shield.ico"/>
-              <Shortcut Id="StartAtSignIn" Directory="StartupFolder" Name="Argus Pilot" Target="[#Program]" WorkingDirectory="PILOTDIR" Icon="Shield.ico"/>
             </Component>
             <Directory Id="SHEETS" Name="Sheets">
               <Component Id="SheetsFiles" Guid="32C2BDE1-9702-4EBA-A37F-6C60A0777317" Win64="yes">
@@ -58,7 +59,7 @@
     <Feature Id="Complete" Title="Argus Pilot" Level="1">
       <ComponentRef Id="ProductDirectory"/>
       <ComponentRef Id="PilotService"/>
-      <ComponentRef Id="Shortcuts"/>
+      <ComponentRef Id="Installation"/>
       <ComponentRef Id="SheetsFiles"/>
     </Feature>
   </Product>

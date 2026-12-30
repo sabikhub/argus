@@ -41,8 +41,7 @@ try {
         Sort-Object FullName -Descending | Select-Object -First 1
     if (!$wix) { throw 'WiX Toolset 3.14 is required.' }
     Invoke-ArgusTool $wix.FullName @('-nologo','-arch','x64','-out','out\Pilot.wixobj','Pilot.wxs')
-    # Both shortcuts belong to the machine and use the installation's HKLM marker.
-    Invoke-ArgusTool (Join-Path $wix.Directory.FullName 'light.exe') @('-nologo','-sice:ICE43','-ext','WixUIExtension','-out',$msi,'out\Pilot.wixobj')
+    Invoke-ArgusTool (Join-Path $wix.Directory.FullName 'light.exe') @('-nologo','-ext','WixUIExtension','-out',$msi,'out\Pilot.wixobj')
     Get-FileHash $msi
     if ($TestInstall) {
         $base = Join-Path $env:ProgramData '{6ADA0D1C-3393-4807-B174-DB2A896D0819}\Pilot'
