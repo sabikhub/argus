@@ -18,7 +18,7 @@ namespace Argus.Attended
     {
         readonly JavaScriptSerializer json = new JavaScriptSerializer();
         readonly HttpClient client;
-        readonly string session = Guid.NewGuid().ToString();
+        string session = Guid.NewGuid().ToString();
         string label = "PILOT-" + Guid.NewGuid().ToString("N").Substring(0, 8);
         string device, key, started;
         public string Label { get { return label; } }

@@ -69,7 +69,7 @@ async function setupProtection() {
         return feedback.textContent = "Reconnect Sheets from the Windows app or check your PC code.";
       }
       if (policy.seconds > 1800 && !window.confirm("Protect this Sheet for up to " +
-          Math.ceil(policy.seconds / 60) + " minutes? You can stop at any time.")) return;
+          Math.ceil(Math.min(policy.seconds, 28800) / 60) + " minutes? You can stop at any time.")) return;
       const state = await run("start",{policy,code});
       if (state === "Started") window.close();
       else feedback.textContent = state;

@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Product Id="*" Name="Argus Pilot" Language="1033" Version="1.3.0" Manufacturer="Nexity"
+           UpgradeCode="288ED816-26BA-4482-A035-75AB624BF3C0">
+    <Package InstallerVersion="500" Compressed="yes" InstallScope="perMachine" Platform="x64" />
+    <MajorUpgrade DowngradeErrorMessage="A newer Argus Pilot is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+    <Property Id="ARPCOMMENTS" Value="Visible, time-limited Windows activity and optional USB and Sheets checks." />
+    <Property Id="ARPPRODUCTICON" Value="Shield.ico"/>
+    <Icon Id="Shield.ico" SourceFile="out\Argus.ico" />
+    <Property Id="NET48">
+      <RegistrySearch Id="Framework" Root="HKLM" Key="SOFTWARE\Microsoft\NET Framework Setup\NDP\v4\Full" Name="Release" Type="raw" Win64="yes"/>
+    </Property>
+    <Condition Message="Argus Pilot requires x64 Windows with .NET Framework 4.8.">Installed OR (VersionNT64 AND NET48 &gt;= "#528040")</Condition>
+    <WixVariable Id="WixUILicenseRtf" Value="Notice.rtf" />
+    <UIRef Id="WixUI_Minimal"/>
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="ProgramMenuFolder"/>
+      <Directory Id="StartupFolder"/>
+      <Directory Id="CommonAppDataFolder">
+        <Directory Id="PILOTROOT" Name="{6ADA0D1C-3393-4807-B174-DB2A896D0819}">
+          <Directory Id="PILOTDIR" Name="Pilot">
+            <Component Id="PilotService" Guid="1F0C9160-6A6B-4DDE-A706-4C22A2D1B10C" Win64="yes">
+              <File Id="Program" KeyPath="yes" Source="out\ArgusPilot.exe"/>
+              <ServiceInstall Id="InstallService" Name="ArgusPilot" DisplayName="Argus Pilot (Nexity)"
+                Description="Nexity Argus Pilot. Reports approved time-limited activity and optional USB checks while the visible status app runs."
+                Type="ownProcess" Start="auto" ErrorControl="normal" Account="NT AUTHORITY\LocalService"
+                Arguments="--service" Vital="yes"/>
+              <ServiceControl Id="ManageService" Name="ArgusPilot" Start="install" Stop="both" Remove="uninstall" Wait="yes"/>
+            </Component>
+            <Component Id="Shortcuts" Guid="237F3874-371E-4096-B05C-95344748B7EE" Win64="yes">
+              <RegistryValue Root="HKLM" Key="Software\Nexity\ArgusPilot" Name="Installed" Type="string"
+                  Value="[Date] [Time] [ProductCode]" KeyPath="yes"/>
+              <RemoveRegistryKey Root="HKU" Key="S-1-5-19\Software\Nexity\ArgusPilot" Action="removeOnUninstall"/>
+              <Shortcut Id="StartMenu" Directory="ProgramMenuFolder" Name="Argus Pilot" Target="[#Program]" WorkingDirectory="PILOTDIR" Icon="Shield.ico"/>
+              <Shortcut Id="StartAtSignIn" Directory="StartupFolder" Name="Argus Pilot" Target="[#Program]" WorkingDirectory="PILOTDIR" Icon="Shield.ico"/>
+            </Component>
+            <Directory Id="SHEETS" Name="Sheets">
+              <Component Id="SheetsFiles" Guid="32C2BDE1-9702-4EBA-A37F-6C60A0777317" Win64="yes">
+                <File Source="..\..\sheets\manifest.json" KeyPath="yes"/>
+                <File Source="..\..\sheets\check.html"/>
+                <File Source="..\..\sheets\check.js"/>
+                <File Source="..\..\sheets\guard.mjs"/>
+                <File Source="..\..\sheets\local.mjs"/>
+                <File Source="..\..\sheets\worker.js"/>
+                <File Source="..\..\sheets\bridge.js"/>
+              </Component>
+            </Directory>
+          </Directory>
+          <Component Id="ProductDirectory" Guid="436ED4BE-64F8-4651-AF33-1918B308A2C5" Win64="yes">
+            <CreateFolder>
+              <PermissionEx Sddl="D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;GRGX;;;BU)(A;OICI;GRGX;;;LS)"/>
+            </CreateFolder>
+          </Component>
+        </Directory>
+      </Directory>
+    </Directory>
+    <Feature Id="Complete" Title="Argus Pilot" Level="1">
+      <ComponentRef Id="ProductDirectory"/>
+      <ComponentRef Id="PilotService"/>
+      <ComponentRef Id="Shortcuts"/>
+      <ComponentRef Id="SheetsFiles"/>
+    </Feature>
+  </Product>
+</Wix>

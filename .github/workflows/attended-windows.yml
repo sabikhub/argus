@@ -25,6 +25,16 @@ jobs:
         env:
           ARGUS_UI_TEST_OUTPUT: ${{ runner.temp }}\ArgusUI
         run: .\pilot\windows\Build.ps1 -RequirePackage
+      - name: Check seven-day MSI installation, service restart and removal
+        shell: powershell
+        run: .\pilot\windows\managed\Build.ps1 -TestInstall
+      - name: Retain checked evaluation installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: ArgusManaged
+          path: pilot/windows/managed/out/ArgusPilot.msi
+          if-no-files-found: error
+          retention-days: 7
       - name: Retain offline window previews
         if: always()
         uses: actions/upload-artifact@v4
