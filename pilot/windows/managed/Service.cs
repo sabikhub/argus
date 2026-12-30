@@ -109,9 +109,9 @@ namespace Argus.Attended
                                 await connection.WaitForConnectionAsync();
                                 await Channel.Respond(connection, pilot);
                             }
-                        } catch (Exception) {
-                            if (!closing) await Task.Delay(250);
-                        }
+                            continue;
+                        } catch (Exception) { /* Discard a broken local connection. */ }
+                        if (!closing) await Task.Delay(250);
                     }
                 }
             });
