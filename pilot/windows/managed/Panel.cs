@@ -12,7 +12,7 @@ using System.Windows.Forms;
 [assembly: AssemblyTitle("Argus Pilot")]
 [assembly: AssemblyCompany("Nexity")]
 [assembly: AssemblyProduct("Argus Pilot")]
-[assembly: AssemblyVersion("1.3.0.0")]
+[assembly: AssemblyVersion("1.3.1.0")]
 
 namespace Argus.Attended
 {
@@ -27,7 +27,11 @@ namespace Argus.Attended
         readonly Timer timer = new Timer { Interval = 4000 };
         readonly NotifyIcon tray = new NotifyIcon();
         readonly Label heading, detail, body, note, badge;
-        readonly Button primary, folder;
+        readonly Button primary, folder, work;
+        WorkWindow review;
+        readonly Recorder recorder = new Recorder();
+        readonly Timer watch = new Timer { Interval = 1000 };
+        bool sampling, announced;
         readonly CheckBox agree;
         Status status = new Status("Opening");
         bool busy;
@@ -85,6 +89,28 @@ namespace Argus.Attended
             agree.CheckedChanged += delegate { primary.Enabled = agree.Checked && !busy; };
             primary = ActionButton("Connect",30,true);
             folder = ActionButton("Open Sheets folder",284,false);
+            work = ActionButton("Optional work summary",30,false);
+            work.Top = 456;
+            work.Width = 484;
+            work.Click += async delegate {
+                work.Enabled = false;
+                try {
+                    var reply = await Channel.Ask("work_options");
+                    if (IsDisposed || status.phase != "Active") return;
+                    var options = reply.work;
+                    if (options == null || options.domains == null ||
+                        (!options.counts && options.domains.Length == 0)) {
+                        MessageBox.Show(this, "Work summaries are not available for this assignment.");
+                        return;
+                    }
+                    using (review = new WorkWindow(options, Pilot.Time(status.until))) review.ShowDialog(this);
+                } catch (Exception) {
+                    if (!IsDisposed) MessageBox.Show(this, "Could not open a work summary. Check your connection.");
+                } finally {
+                    review = null;
+                    if (!IsDisposed) work.Enabled = true;
+                }
+            };
             folder.Click += delegate {
                 try { Process.Start(Path.Combine(Application.StartupPath, "Sheets")); }
                 catch { MessageBox.Show(this,"Ask IT to repair the installed Sheets folder."); }
@@ -118,7 +144,18 @@ namespace Argus.Attended
                     ToTray();
                 }
             };
-            FormClosed += delegate { timer.Dispose(); tray.Visible = false; tray.Dispose(); };
+            watch.Tick += async delegate {
+                if (sampling || status.phase != "Active" || status.policy == null || !status.policy.auto) return;
+                sampling = true;
+                var input = new LastInput { size = (uint)Marshal.SizeOf(typeof(LastInput)) };
+                bool idle = GetLastInputInfo(ref input) &&
+                    unchecked((uint)Environment.TickCount - input.tick) >= 60000u;
+                // Reading the address bar can be slow, so it runs off the window's thread.
+                try { await Task.Run(() => recorder.Sample(idle)); }
+                finally { sampling = false; }
+            };
+            watch.Start();
+            FormClosed += delegate { watch.Dispose(); timer.Dispose(); tray.Visible = false; tray.Dispose(); };
             timer.Tick += async delegate {
                 string request = "poll";
                 if (status.phase == "Active") {
@@ -129,6 +166,11 @@ namespace Argus.Attended
                     sampleAt = DateTime.UtcNow.AddSeconds(10);
                 }
                 await UpdateStatus(request);
+                if (status.phase == "Active" && status.policy != null && status.policy.auto && !busy) {
+                    var uses = recorder.Take();
+                    if (uses.Length > 0)
+                        await UpdateStatus("track " + new System.Web.Script.Serialization.JavaScriptSerializer().Serialize(uses));
+                }
             };
             Shown += async delegate { await UpdateStatus("status"); if (!IsDisposed) timer.Start(); };
             Display(status);
@@ -152,6 +194,16 @@ namespace Argus.Attended
             var p = next.policy;
             if (changed) agree.Checked = false;
             agree.Visible = consent;
+            if (!active && review != null && !review.IsDisposed) review.Close();
+            work.Visible = active && (p == null || !p.auto);
+            if (next.phase == "Ended" || next.phase == "Ready" || next.phase == "Other") recorder.Clear();
+            if (active && p.auto && !announced) {
+                announced = true;
+                tray.ShowBalloonTip(10000, "Argus is running",
+                    "This company PC is monitored. Apps, websites and copy activity are recorded.", ToolTipIcon.Info);
+                if (IsHandleCreated) BeginInvoke(new Action(Hide));
+            }
+            if (changed) ClientSize = new Size(ClientSize.Width, work.Bottom + 14 - (active && (p == null || !p.auto) ? 0 : 44));
             folder.Visible = active && p.sheets > 0;
             primary.Enabled = !consent || agree.Checked;
             badge.Text = "NOT REPORTING";
@@ -177,6 +229,10 @@ namespace Argus.Attended
                         " to your administrator. " + (p.sheets > 0 ? p.sheets + " approved Sheet(s) can report sharing actions, recipient addresses and copy attempts" +
                         (p.block ? " with copy blocking." : ".") : "Sheets checks are off.") +
                         " No keystrokes, screen images or clipboard contents.";
+                    if (p.auto)
+                        body.Text = "This company PC is monitored. Your company sees the apps and websites you use, time spent, " +
+                            "idle time, when you copy (not what you copy)" + (p.usb ? ", USB devices" : "") +
+                            (p.sheets > 0 ? " and Google Sheets sharing" : "") + ". No keystrokes or screen images.";
                     if (active) {
                         badge.Text = "REPORTING";
                         note.Text = "Ends " + Pilot.Time(next.until).ToLocalTime().ToString("g") + "   /   USB " + (p.usb ? next.usb : "off") +
@@ -203,7 +259,7 @@ namespace Argus.Attended
                     primary.Text = "Retry now";
                     break;
             }
-            tray.Text = "Argus Pilot | " + badge.Text;
+            tray.Text = active && p.auto ? "Argus is monitoring this PC" : "Argus Pilot | " + badge.Text;
             if (changed && !Visible && (next.phase == "Ended" || next.phase == "Unavailable" || next.phase == "Retry"))
                 tray.ShowBalloonTip(5000,"Argus Pilot",heading.Text,ToolTipIcon.Info);
         }

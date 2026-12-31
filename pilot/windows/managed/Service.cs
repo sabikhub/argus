@@ -26,7 +26,7 @@ namespace Argus.Attended
             acl.AddAccessRule(new PipeAccessRule(new SecurityIdentifier(WellKnownSidType.AuthenticatedUserSid, null),
                 PipeAccessRights.ReadWrite | PipeAccessRights.Synchronize, AccessControlType.Allow));
             return new NamedPipeServerStream(Name, PipeDirection.InOut, 1, PipeTransmissionMode.Byte,
-                PipeOptions.Asynchronous, 256, 16384, acl);
+                PipeOptions.Asynchronous, 8192, 16384, acl);
         }
         static async Task Read(Stream pipe, byte[] data)
         {
@@ -70,7 +70,7 @@ namespace Argus.Attended
         {
             string sid = null, request;
             using (var timeout = new Timer(delegate { pipe.Dispose(); }, null, 3000, Timeout.Infinite))
-                request = await Receive(pipe, 64);
+                request = await Receive(pipe, 8192);
             pipe.RunAsClient(delegate {
                 using (var user = WindowsIdentity.GetCurrent(true))
                     if (user != null) sid = user.User.Value;

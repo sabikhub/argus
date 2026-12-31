@@ -34,7 +34,7 @@ namespace Argus.Attended
             string path = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                 "Nexity", "Argus", "Sheets");
             Directory.CreateDirectory(path);
-            foreach (string name in new[] { "manifest.json", "check.html", "check.js", "worker.js", "bridge.js", "local.mjs", "guard.mjs" })
+            foreach (string name in new[] { "manifest.json", "check.html", "status.js", "worker.js", "bridge.js", "auto.js", "guard.js" })
             {
                 using (var resource = Assembly.GetExecutingAssembly().GetManifestResourceStream(name))
                 using (var file = File.Create(Path.Combine(path, name))) resource.CopyTo(file);

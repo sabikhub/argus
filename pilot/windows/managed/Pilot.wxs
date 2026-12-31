@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
-  <Product Id="*" Name="Argus Pilot" Language="1033" Version="1.3.0" Manufacturer="Nexity"
+  <Product Id="*" Name="Argus Pilot" Language="1033" Version="1.3.1" Manufacturer="Nexity"
            UpgradeCode="288ED816-26BA-4482-A035-75AB624BF3C0">
     <Package InstallerVersion="500" Compressed="yes" InstallScope="perMachine" Platform="x64" />
     <MajorUpgrade DowngradeErrorMessage="A newer Argus Pilot is already installed." />
@@ -40,9 +40,9 @@
               <Component Id="SheetsFiles" Guid="32C2BDE1-9702-4EBA-A37F-6C60A0777317" Win64="yes">
                 <File Source="..\..\sheets\manifest.json" KeyPath="yes"/>
                 <File Source="..\..\sheets\check.html"/>
-                <File Source="..\..\sheets\check.js"/>
-                <File Source="..\..\sheets\guard.mjs"/>
-                <File Source="..\..\sheets\local.mjs"/>
+                <File Source="..\..\sheets\status.js"/>
+                <File Source="..\..\sheets\guard.js"/>
+                <File Source="..\..\sheets\auto.js"/>
                 <File Source="..\..\sheets\worker.js"/>
                 <File Source="..\..\sheets\bridge.js"/>
               </Component>

@@ -33,9 +33,12 @@ try {
     $msi = Join-Path $out 'ArgusPilot.msi'
     Invoke-ArgusTool $compiler @('/nologo','/target:winexe','/platform:x64','/optimize+','/warnaserror+',
         '/r:System.Security.dll','/r:System.Management.dll','/r:System.Net.Http.dll','/r:System.Web.Extensions.dll',
+        ('/r:' + (Join-Path (Split-Path $compiler) 'WPF\UIAutomationClient.dll')),
+        ('/r:' + (Join-Path (Split-Path $compiler) 'WPF\UIAutomationTypes.dll')),
+        ('/r:' + (Join-Path (Split-Path $compiler) 'WPF\WindowsBase.dll')),
         '/r:System.Drawing.dll','/r:System.Windows.Forms.dll','/r:System.ServiceProcess.dll',
         '/win32icon:out\Argus.ico', "/out:$exe", '..\Activity.cs','..\Desktop.cs','..\Transport.cs',
-        'Pilot.cs','Service.cs','Panel.cs','Checks.cs')
+        'Pilot.cs','WorkSummary.cs','AutoLog.cs','Service.cs','Panel.cs','Checks.cs')
     Test-PilotProcess $exe '--self-test'
     $wix = Get-ChildItem -Path "${env:ProgramFiles(x86)}\WiX Toolset v3*\bin\candle.exe" |
         Sort-Object FullName -Descending | Select-Object -First 1

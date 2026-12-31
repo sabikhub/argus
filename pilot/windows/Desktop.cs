@@ -10,6 +10,7 @@ namespace Argus.Attended
 {
     public sealed class Profile
     {
+        public bool auto { get; set; }
         public string company { get; set; }
         public string employee { get; set; }
         public string label { get; set; }

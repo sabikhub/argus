@@ -5,10 +5,10 @@ using System.Text;
 
 namespace Argus.Attended
 {
-    public sealed class Interval
+    public class Interval
     {
         public string type { get { return "activity"; } }
-        public string app { get { return "Argus pilot timer"; } }
+        public string app { get; protected set; }
         public string event_id { get; private set; }
         public string start { get; private set; }
         public string end { get; private set; }
@@ -16,6 +16,7 @@ namespace Argus.Attended
 
         public Interval(DateTime a, DateTime b, bool inactive)
         {
+            app = "Argus pilot timer";
             start = a.ToString("o");
             end = b.ToString("o");
             idle = inactive;
@@ -27,6 +28,12 @@ namespace Argus.Attended
     {
         public readonly DateTime Begin;
         public readonly Interval[] Items;
+        public Batch(DateTime start, Interval[] items)
+        {
+            Begin = start;
+            Items = items;
+        }
+
         public Batch(DateTime start, DateTime end, int secondsIdle)
         {
             Begin = start;
@@ -54,6 +61,11 @@ namespace Argus.Attended
             }
             if (queue.Count == 360) { queue.Dequeue(); Skipped++; }
             queue.Enqueue(new Batch(start, end, secondsIdle));
+        }
+        public void Add(Batch batch)
+        {
+            if (queue.Count == 360) { queue.Dequeue(); Skipped++; }
+            queue.Enqueue(batch);
         }
         public Batch Next(DateTime now)
         {

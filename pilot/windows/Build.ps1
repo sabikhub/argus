@@ -48,7 +48,7 @@ try {
     $params = @('/nologo','/target:winexe','/platform:x64','/optimize+','/warnaserror+',
         '/r:System.Security.dll','/r:System.Management.dll','/r:System.Net.Http.dll','/r:System.Web.Extensions.dll','/r:System.Drawing.dll',
         '/r:System.Windows.Forms.dll',"/win32icon:$icon","/out:$exe") + $sources
-    foreach ($file in 'manifest.json','check.html','check.js','worker.js','bridge.js','local.mjs','guard.mjs') {
+    foreach ($file in 'manifest.json','check.html','status.js','worker.js','bridge.js','auto.js','guard.js') {
         $resource = Join-Path $PSScriptRoot ("..\sheets\" + $file)
         $params += "/resource:$resource,$file"
     }

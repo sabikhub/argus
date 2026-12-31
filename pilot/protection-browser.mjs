@@ -1,7 +1,8 @@
 // Run with playwright-core and CHROME_PATH. All page traffic intercepted locally.
 import {chromium} from "playwright-core";
 import assert from "node:assert/strict";
-import {guard} from "./sheets/guard.mjs";
+import {readFileSync} from "node:fs";
+const guard = new Function(readFileSync(new URL("./sheets/guard.js",import.meta.url),"utf8") + "return guard;")();
 
 const browser = await chromium.launch({executablePath:process.env.CHROME_PATH});
 try {
@@ -30,6 +31,9 @@ try {
   const reports = () => page.evaluate(() => window.events);
   assert.match(await start({sheets:["different"]}),/outside/);
   assert.equal(await start(),"Started");
+  const panel = page.locator("html > div");
+  assert.match(await panel.innerText(), /Monitoring active/);
+  assert.doesNotMatch(await panel.innerText(), /PC|Pending:/);
   await page.click("#send");
   assert.equal((await reports()).length,1);
   await page.click("#docs-share-button");
@@ -43,7 +47,6 @@ try {
   await page.click("#docs-share-button");
   await page.click("#send");
   assert.deepEqual((await reports()).at(-1).recipients,[]);
-  assert.match(await page.evaluate(guard,{command:"check",input:"A@example.org"}),/listed/);
   await page.evaluate(()=>window.offline=true);
   await page.locator("textarea").selectText();
   await page.keyboard.press("Control+c");
@@ -54,7 +57,8 @@ try {
   assert.ok(!JSON.stringify(await reports()).includes("private"));
   await page.keyboard.press("Control+x");
   assert.equal((await reports()).at(-1).action,"cut");
-  await page.evaluate(guard,{command:"stop"});
+  assert.equal(await page.evaluate(guard,{command:"stop"}), "Stopped");
+  assert.equal(await panel.count(), 0);
   await page.evaluate(()=>document.execCommand("copy"));
   assert.equal(await page.evaluate(()=>window.copies),1);
   await start({block:false});
@@ -63,7 +67,7 @@ try {
   assert.equal((await reports()).at(-1).action,"copy");
   await page.clock.fastForward(61000);
   assert.equal(await page.evaluate(guard,{command:"status"}),false);
-  await start({seconds:28800});
+  await start({sheets:[], all:true, seconds:28800});
   await page.clock.fastForward(3600000);
   assert.equal(await page.evaluate(guard,{command:"status"}),true);
   await page.clock.fastForward(25200001);

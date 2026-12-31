@@ -28,6 +28,13 @@ namespace Argus.Attended
                 if (req.Headers.Authorization == null) throw new Exception("Missing signature");
                 if (body.Contains("\"action\":\"profile\""))
                     result = new Profile { company = "Example", employee = "Participant", label = "PILOT-test", minutes = 10080 };
+                else if (body.Contains("\"action\":\"work_options\""))
+                    result = new WorkOptions { counts=true, domains=new [] {"work.example.org"} };
+                else if (body.Contains("\"action\":\"work_share\"")) {
+                    Check(body.Contains("\"confirmed\":true") && body.Contains("\"changes\":2") &&
+                          body.Contains("\"domain\":\"work.example.org\"") && body.Contains("\"event\":"));
+                    result = new {shared=true};
+                }
                 else if (body.Contains("\"action\":\"managed_start\"")) {
                     if (!body.Contains("\"consent\":true") || (first != null && first != body))
                         throw new Exception("Consent or restart mismatch");
@@ -63,6 +70,11 @@ namespace Argus.Attended
                 Check((await pilot.Handle("B","status")).phase == "Other" && restart.calls == 0);
                 Check((await pilot.Handle("A","status")).phase == "Active");
                 Check((await pilot.Handle("A","sample 0")).phase == "Active");
+                Check((await pilot.Handle("B","work_options")).phase == "Other");
+                Check((await pilot.Handle("A","work_options")).work.counts);
+                string prefix = "work_share " + Guid.NewGuid().ToString("N") + " 1800000000 60 2 ";
+                Check((await pilot.Handle("A",prefix + "work.example.org/private")).phase == "Invalid");
+                Check((await pilot.Handle("A",prefix + "work.example.org")).phase == "Shared");
             }
             using (var pilot = new Pilot(json.Deserialize<Assignment>(disk), save, new PilotChecks { closed = true })) {
                 Check((await pilot.Handle("A","poll")).phase == "Ended");

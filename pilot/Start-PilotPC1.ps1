@@ -7,7 +7,7 @@ $timer = Join-Path $PSScriptRoot 'Start-ArgusPilot.ps1'
 $usb = Join-Path $PSScriptRoot 'Protect-Usb.ps1'
 $sheets = Join-Path $PSScriptRoot 'sheets'
 $manifest = Get-Content -Raw -LiteralPath (Join-Path $sheets 'manifest.json') | ConvertFrom-Json
-foreach ($file in @('check.js','guard.mjs','local.mjs',$manifest.action.default_popup,$manifest.background.service_worker)) {
+foreach ($file in @('status.js','guard.js','auto.js','bridge.js',$manifest.action.default_popup,$manifest.background.service_worker)) {
     if (!(Test-Path -LiteralPath (Join-Path $sheets $file) -PathType Leaf)) { throw "Missing extension file: $file" }
 }
 & $timer -SelfTest

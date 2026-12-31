@@ -98,6 +98,7 @@ namespace Argus.Attended
         public string phase, challenge, until, link, usb;
         public Profile policy;
         public bool sheets;
+        public WorkOptions work;
         public Status() {}
         public Status(string phase) { this.phase = phase; }
     }
@@ -192,17 +193,26 @@ namespace Argus.Attended
                     connected = true;
                 }
                 if (!Active()) return End();
+                if (request == "work_options" || request.StartsWith("work_share ", StringComparison.Ordinal))
+                    return await api.WorkRequest(request);
                 if (request == "sheets" && state.policy.sheets > 0) {
                     var status = Result("Active");
                     status.link = await api.Browser();
                     return status;
+                }
+                if (request.StartsWith("track ", StringComparison.Ordinal) && state.policy.auto) {
+                    Record(request.Substring(6));
+                    var batch = pending.Next(DateTime.UtcNow);
+                    if (batch != null) { await api.Send(batch, false); pending.Accept(batch); }
+                    return Active() ? Result("Active") : End();
                 }
                 int idle;
                 if (request.StartsWith("sample ", StringComparison.Ordinal) &&
                     Int32.TryParse(request.Substring(7), out idle) && idle >= 0) {
                     var now = DateTime.UtcNow;
                     if ((now - previous).TotalSeconds >= 9) {
-                        pending.Add(previous, now, idle);
+                        // Automatic logging sends its own intervals. The timer would count the same time twice.
+                        if (!state.policy.auto) pending.Add(previous, now, idle);
                         previous = now;
                         var batch = pending.Next(now);
                         await api.Send(batch, false);
@@ -223,6 +233,18 @@ namespace Argus.Attended
                 return End();
             } catch (HttpRequestException) { return Retry(); }
               catch (TaskCanceledException) { return Retry(); }
+        }
+        void Record(string json)
+        {
+            Use[] uses;
+            try { uses = new System.Web.Script.Serialization.JavaScriptSerializer().Deserialize<Use[]>(json); }
+            catch (Exception) { return; }
+            if (uses == null || uses.Length == 0 || uses.Length > 20) return;
+            var now = DateTime.UtcNow;
+            var items = new System.Collections.Generic.List<Interval>();
+            foreach (var use in uses)
+                if (Segment.Valid(use, Time(state.until).AddDays(-7), now)) items.Add(new Segment(use));
+            if (items.Count > 0) pending.Add(new Batch(Time(items[0].start), items.ToArray()));
         }
         Status Retry()
         {

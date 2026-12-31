@@ -1,16 +1,14 @@
 {
   "manifest_version": 3,
-  "name": "Argus \u00b7 Sheets check",
-  "description": "Local Share test or attended Sheet protection with visible, time-limited Argus reporting.",
-  "version": "1.4.0",
+  "name": "Argus \u00b7 Sheets protection",
+  "description": "Automatic, disclosed protection of Google Sheets on company PCs.",
+  "version": "1.6.0",
   "permissions": [
-    "activeTab",
-    "scripting",
     "storage"
   ],
   "action": {
     "default_popup": "check.html",
-    "default_title": "Argus Sheets check"
+    "default_title": "Argus Sheets protection"
   },
   "content_security_policy": {
     "extension_pages": "script-src 'self'; object-src 'none'; connect-src https://argus.nexityservices.com"
@@ -29,6 +27,16 @@
       "js": [
         "bridge.js"
       ]
+    },
+    {
+      "matches": [
+        "https://docs.google.com/spreadsheets/*"
+      ],
+      "js": [
+        "guard.js",
+        "auto.js"
+      ],
+      "run_at": "document_start"
     }
   ]
 }

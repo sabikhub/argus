@@ -1,5 +1,5 @@
-// Serialized by executeScript. Session state stays in this isolated world.
-export function guard({command, policy, code, input}) {
+// Runs in the extension's isolated world on every Sheet. The PC code never reaches this file.
+function guard({command, policy}) {
   const current = () => location.origin === "https://docs.google.com" &&
     location.pathname.match(/^\/spreadsheets\/(?:u\/\d+\/)?d\/([\w-]{1,160})(?:\/|$)/)?.[1];
   const source = current();
@@ -7,20 +7,26 @@ export function guard({command, policy, code, input}) {
   const old = globalThis.argusProtection;
   if (command === "status") return !!old;
   if (command === "stop") { old?.stop(); return "Stopped"; }
-  if (command === "check") return old?.check(input) || "Start protection first.";
-  if (command !== "start" || !policy?.sheets.includes(source) || policy.seconds < 1)
-    return "This Sheet is outside the policy or the code expired.";
+  if (command !== "start") return "Unknown command.";
+  if (!(policy?.all || policy?.sheets.includes(source)) || policy.seconds < 1) {
+    old?.stop(); // An unassigned Sheet stops being blocked without a reload.
+    return "This Sheet is outside the policy or the connection ended.";
+  }
+  // Rule changes apply in place, so queued reports are not lost.
+  if (old?.source === source) { Object.assign(old.policy, policy); return "Started"; }
   old?.stop();
-  const end = Date.now() + Math.min(policy.seconds, 28800) * 1000;
+  const end = Date.now() + Math.min(policy.seconds, 604800) * 1000;
   const box = document.createElement("div");
-  box.style.cssText = "position:fixed;bottom:12px;left:12px;max-width:390px;background:#143650;color:white;padding:12px;border-radius:8px;z-index:2147483647;font:14px/1.45 system-ui";
+  box.style.cssText = "position:fixed;bottom:12px;left:12px;max-width:min(320px,calc(100vw - 24px));box-sizing:border-box;background:white;color:#172438;padding:6px 10px;border:1px solid #dfe5ee;border-radius:10px;box-shadow:0 3px 16px #17243826;z-index:2147483647;font:13px/1.4 system-ui";
+  const header = document.createElement("div");
+  header.style.cssText = "font-weight:600";
+  header.textContent = "Argus · Monitoring active";
   const status = document.createElement("div");
-  const stopButton = document.createElement("button");
-  stopButton.textContent = "Stop protection";
-  stopButton.onclick = stop;
-  box.append(status, stopButton);
+  status.setAttribute("role", "status");
+  status.style.cssText = "color:#485970;margin-top:4px";
+  box.append(header, status);
   document.documentElement.append(box);
-  let timer, message = "Review sharing recipients before sending.", offline = false;
+  let timer, message = "", messageUntil = 0, offline = false;
   const queue = [];
   let nextCheck = Date.now() + 30000;
   let busy = false, stopped = false, shareUntil = 0, lost = false;
@@ -36,10 +42,10 @@ export function guard({command, policy, code, input}) {
   function refresh() {
     if (stopped) return;
     if (Date.now() >= end || current() !== source || !box.isConnected) return stop();
-    status.textContent = "Argus · " + policy.label + " · " + Math.ceil((end-Date.now())/60000) +
-      " min · Copy " + (policy.block ? "blocked" : "warnings") + " · " + message +
-      (offline ? " Reporting interrupted." : "") + (queue.length ? " Pending: " + queue.length : "") +
-      (lost ? " Some reports failed." : "");
+    const text = [Date.now() < messageUntil ? message : "", offline ? "Reporting interrupted." : "",
+      lost ? "Some reports failed." : ""].filter(Boolean).join(" ");
+    status.hidden = !text;
+    if (status.textContent !== text) status.textContent = text;
   }
   async function flush() {
     if (busy || stopped || (!queue.length && Date.now() < nextCheck)) return;
@@ -47,7 +53,7 @@ export function guard({command, policy, code, input}) {
     try {
       do {
         const event = queue[0];
-        const response = await chrome.runtime.sendMessage({code, body:event || {action:"sheets_status"}});
+        const response = await chrome.runtime.sendMessage({body:event || {action:"sheets_status"}});
         if (!response || response.error === "offline" || response.error >= 500) throw Error();
         if (response.error === 403) return stop();
         if (response.error) lost = true;
@@ -66,18 +72,12 @@ export function guard({command, policy, code, input}) {
   }
   function review(action, recipients) {
     const unknown = recipients.filter(email => !policy.approved.includes(email));
+    messageUntil = Date.now() + 15000;
     message = !recipients.length ? "Recipients unverified. Check manually." :
       unknown.length ? "Warning · " + unknown.length + " unlisted recipient(s)." :
       "All " + recipients.length + " observed addresses are listed.";
     record(action, recipients);
     return message;
-  }
-  function check(value) {
-    const list = [...new Set(value.trim().toLowerCase().split(/[,;\s]+/))];
-    if (list.length > 50 || list.some(v => v.length > 254 ||
-        !/^[a-z0-9_+%-]+(?:\.[a-z0-9_+%-]+)*@[a-z0-9-]+(?:\.[a-z0-9-]+)+$/.test(v)))
-      return "Enter 1–50 email addresses only.";
-    return review("recipient_check", list);
   }
   function handle(e) {
     if (!e.isTrusted || stopped) return;
@@ -93,7 +93,8 @@ export function guard({command, policy, code, input}) {
         e.stopImmediatePropagation();
         if (e.repeat) return;
       }
-      message = policy.block ? "Copy or cut prevented here." : "Confidential Sheet. Do not share copied data.";
+      messageUntil = Date.now() + 8000;
+      message = policy.block ? "Copy or cut is blocked." : "Copy reported to your administrator.";
       record(action);
       return;
     }
@@ -103,7 +104,8 @@ export function guard({command, policy, code, input}) {
     const label = (el.getAttribute("aria-label") || el.getAttribute("data-tooltip") || el.textContent).trim();
     if (!dialog && (el.closest("#docs-share-button") || /^Share(?:$|[.,:])/i.test(label))) {
       shareUntil = Date.now() + 120000;
-      message = "Share opened. If recipients are hidden, check them in the extension.";
+      messageUntil = Date.now() + 8000;
+      message = "Sharing is reported to your administrator.";
       record("share_open");
       return;
     }
@@ -124,7 +126,7 @@ export function guard({command, policy, code, input}) {
     review("send_attempt", incomplete || recipients.size > 50 ? [] : [...recipients]);
     shareUntil = 0;
   }
-  globalThis.argusProtection = {stop, check};
+  globalThis.argusProtection = {stop, source, policy};
   for (const type of ["copy","cut","keydown","click"]) window.addEventListener(type, handle, true);
   window.addEventListener("pagehide", stop);
   timer = setInterval(() => { refresh(); void flush(); }, 5000);
